@@ -1,6 +1,6 @@
 #pragma once
 #include "ipc/handle.hpp"
-#include <type_traits>
+#include "ipc/shared_word.hpp"
 #include "config/parameters.hpp"
 #include <bit>
 #include <iterator>
@@ -11,22 +11,7 @@ enum class Phase : LONG {
     disconnectedBoth, invalidSettings, duplicate, stopped, stalled, preview, test, captureStalled, dryFallback, deviceError, setup
 };
 
-// Fixed-width words in the Windows shared mapping. Atomicity is per word.
-// There are no process-local locks or pointers in the mapped data.
-template<class T>
-class alignas(4) SharedWord {
-    mutable LONG bits;
-public:
-    SharedWord() = default;
-    SharedWord(const SharedWord&) = delete;
-    SharedWord& operator=(const SharedWord&) = delete;
-    operator T() const noexcept { return static_cast<T>(ReadAcquire(&bits)); }
-    void operator=(T value) noexcept { InterlockedExchange(&bits, static_cast<LONG>(value)); }
-    void toggle() noexcept requires std::is_same_v<T, LONG> { InterlockedXor(&bits, 1); }
-    void increment() noexcept requires std::is_same_v<T, LONG> { InterlockedIncrement(&bits); }
-};
-using Counter = SharedWord<LONG>;
-static_assert(sizeof(Counter) == sizeof(LONG) && sizeof(SharedWord<Phase>) == sizeof(LONG));
+static_assert(sizeof(SharedWord<Phase>) == sizeof(LONG));
 
 // Single UI writer. Skip a concurrent edit and try again next packet.
 struct LiveParams {

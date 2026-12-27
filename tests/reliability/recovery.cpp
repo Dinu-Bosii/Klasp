@@ -14,7 +14,7 @@ int simulate(const wchar_t* name) {
         auto& b = *ipc.block;
         if (!b.frames) return 0;
         if (b.input[0] == -7) delayed = true;
-        if (b.input[0] == -6) { delayed = false; echo = true; ++b.parameterRevision; }
+        if (b.input[0] == -6) { delayed = false; echo = true; b.parameterRevision.increment(); }
         if (delayed && b.frames == 480) {
             std::copy_n(previous, 240, b.output);
             std::copy_n(b.input, 720, b.output + 240);
@@ -27,7 +27,7 @@ int simulate(const wchar_t* name) {
             SetEvent(ipc.ready.value);
             continue;
         }
-        if (b.input[0] == -4) { b.latency = 120; ++b.latencyRevision; }
+        if (b.input[0] == -4) { b.latency = 120; b.latencyRevision.increment(); }
         if (b.input[0] == -1) return 42;
         if (b.input[0] == -2) Sleep(3000);
         if (b.input[0] == -3) {

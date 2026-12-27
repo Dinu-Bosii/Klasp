@@ -1,5 +1,6 @@
 #pragma once
 #include "ipc/messages.hpp"
+#include "ipc/shared_word.hpp"
 #include "plugin/snapshot.hpp"
 #include <atomic>
 #include "pluginterfaces/gui/iplugview.h"
@@ -13,8 +14,8 @@ using namespace Steinberg::Vst;
 // crosses into the processor thread.
 class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFrame>> {
     Snapshot& snapshot;
-    volatile LONG* busy;
-    volatile LONG* activity;
+    Counter* busy;
+    Counter* activity;
     bool edited = false;
     bool restoring = false;
     std::atomic<bool> latencyChanged{false};
@@ -58,15 +59,15 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
     struct BusyGuard {
-        volatile LONG* flag;
-        volatile LONG* counter;
-        BusyGuard(volatile LONG* f, volatile LONG* c) : flag(f), counter(c) {
-            if (counter) InterlockedIncrement(counter);
-            if (flag) InterlockedExchange(flag, 1);
+        Counter* flag;
+        Counter* counter;
+        BusyGuard(Counter* f, Counter* c) : flag(f), counter(c) {
+            if (counter) counter->increment();
+            if (flag) *flag = 1;
         }
         ~BusyGuard() {
-            if (flag) InterlockedExchange(flag, 0);
-            if (counter) InterlockedIncrement(counter);
+            if (flag) *flag = 0;
+            if (counter) counter->increment();
         }
     };
     void detach() {
@@ -101,7 +102,7 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
 public:
     ParameterChangeTransfer changes{4096};
     Editor(IEditController* ctrl, const std::wstring& title, Snapshot& state,
-           volatile LONG* opening = nullptr, volatile LONG* revision = nullptr)
+           Counter* opening = nullptr, Counter* revision = nullptr)
         : snapshot(state), busy(opening), activity(revision), controller(ctrl) {
         if (!ctrl) return;
         WNDCLASSW cls{};

@@ -1,20 +1,24 @@
 #pragma once
 #include "ipc/handle.hpp"
+#include "ipc/shared_word.hpp"
+#include <type_traits>
 
 namespace vstmic {
 struct Block {
     static constexpr unsigned limit = 2048;
     unsigned frames;
-    volatile LONG latency;
-    LONG editor;
+    Counter latency;
+    Counter editor;
     float input[limit * 2];
     float output[limit * 2];
-    volatile LONG stateWarning;
-    volatile LONG latencyRevision;
-    volatile LONG parameterRevision;
-    volatile LONG editorBusy;
-    volatile LONG editorActivity;
+    Counter stateWarning;
+    Counter latencyRevision;
+    Counter parameterRevision;
+    Counter editorBusy;
+    Counter editorActivity;
 };
+static_assert(std::is_standard_layout_v<Block> && std::is_trivially_destructible_v<Block>);
+static_assert(sizeof(Block) == (8 + 4 * Block::limit) * sizeof(LONG));
 
 struct Channel {
     Handle mapping, request, ready;

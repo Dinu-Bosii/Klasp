@@ -1,5 +1,6 @@
 #pragma once
 #include "config/snapshot_format.hpp"
+#include "ipc/shared_word.hpp"
 #include "ipc/winutil.hpp"
 #include "public.sdk/source/common/memorystream.h"
 #include <filesystem>
@@ -16,7 +17,7 @@ class Snapshot {
     std::filesystem::path file;
     IComponent* component;
     IEditController* controller;
-    volatile LONG* warning;
+    Counter* warning;
     static constexpr uint32 legacy = snapshot::legacyVersion, current = snapshot::currentVersion;
     using Header = snapshot::Header;
     static constexpr uint32 limit = snapshot::partLimit;
@@ -98,7 +99,7 @@ class Snapshot {
     }
 
 public:
-    Snapshot(std::wstring id, IComponent* processor, IEditController* edit, volatile LONG* status = nullptr)
+    Snapshot(std::wstring id, IComponent* processor, IEditController* edit, Counter* status = nullptr)
         : component(processor), controller(edit), warning(status) {
         if (id.empty() || id.size() > 64 ||
             id.find_first_not_of(L"0123456789abcdefABCDEF-") != std::wstring::npos) return;
@@ -114,7 +115,7 @@ public:
             else if (read(file)) writable = true;
             else if (read(backup)) writable = backupUsed = true;
         } catch (...) { writable = false; }
-        if (warning) InterlockedExchange(warning, !writable ? 3 : backupUsed ? 1 : 0);
+        if (warning) *warning = !writable ? 3 : backupUsed ? 1 : 0;
         return writable;
     }
 
@@ -122,7 +123,7 @@ public:
         if (file.empty() || !writable) return false;
         bool saved = false;
         try { saved = write(); } catch (...) {}
-        if (warning) InterlockedExchange(warning, saved ? 0 : 2);
+        if (warning) *warning = saved ? 0 : 2;
         return saved;
     }
 

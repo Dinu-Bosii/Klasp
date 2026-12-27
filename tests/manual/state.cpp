@@ -50,7 +50,7 @@ static int checkModule(const char* path) {
             auto component = provider.getComponentPtr();
             auto ctrl = provider.getControllerPtr();
             if (!ctrl) return 3;
-            LONG warning = 0;
+            Counter warning{};
             Snapshot snapshot(id, component.get(), ctrl.get(), &warning);
             if (pass == 3) {
                 if (!corrupt() || snapshot.restore() || warning != 3 || snapshot.save()) return 12;

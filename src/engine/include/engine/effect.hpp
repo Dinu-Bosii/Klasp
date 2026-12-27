@@ -58,12 +58,12 @@ public:
     bool processBlock(float* data, unsigned frames, DWORD timeout, HANDLE cancel = nullptr) {
         // Never overwrite shared input before its matching reply. A late reply
         // belongs to an already bypassed block and must never reach the cable.
-        LONG activity = ReadAcquire(&ipc.block->editorActivity);
+        LONG activity = LONG(ipc.block->editorActivity);
         if (activity != lastEditorActivity) {
             lastEditorActivity = activity;
             editorGraceUntil = GetTickCount64() + 5000;
         }
-        const bool editorActive = ReadAcquire(&ipc.block->editorBusy) != 0 ||
+        const bool editorActive = LONG(ipc.block->editorBusy) != 0 ||
                                   GetTickCount64() < editorGraceUntil;
         if (pendingSince) {
             if (!wait(0)) {
@@ -92,8 +92,8 @@ public:
         return true;
     }
 
-    LONG stateWarning() const { return ReadAcquire(&ipc.block->stateWarning); }
-    LONG editor() const { return ipc.block->editor; }
+    LONG stateWarning() const { return LONG(ipc.block->stateWarning); }
+    LONG editor() const { return LONG(ipc.block->editor); }
     bool alive() const { return process && WaitForSingleObject(process, 0) == WAIT_TIMEOUT; }
     void pollPending() { if (pendingSince && wait(0)) pendingSince = 0; }
     DWORD pid() const { return process ? GetProcessId(process) : 0; }
@@ -101,9 +101,9 @@ public:
         auto h = static_cast<HWND>(LongToHandle(editor()));
         return h && IsWindowVisible(h) != FALSE;
     }
-    unsigned latency() const { return unsigned(ReadAcquire(&ipc.block->latency)); }
-    unsigned parameterRevision() const { return unsigned(ReadAcquire(&ipc.block->parameterRevision)); }
-    unsigned revision() const { return unsigned(ReadAcquire(&ipc.block->latencyRevision)); }
+    unsigned latency() const { return unsigned(LONG(ipc.block->latency)); }
+    unsigned parameterRevision() const { return unsigned(LONG(ipc.block->parameterRevision)); }
+    unsigned revision() const { return unsigned(LONG(ipc.block->latencyRevision)); }
 
     ~Worker() {
         if (!pendingSince && !hung) {
