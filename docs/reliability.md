@@ -257,3 +257,13 @@ Audited `src/`, `scripts/`, and `CMakeLists.txt` with Claude Sonnet 5.5 (Low) re
   - `src/plugin/main.cpp`: On `MsgWaitForMultipleObjects` failure, set `activated = false` and signal `resumed.value` before `ipc.request.value` so the audio thread cannot hang in the latency handshake during `audio.join()`.
   - `src/engine/main.cpp`: Record `dspFailed` in `route()`'s `dsp` `std::jthread` catch handler and propagate a nonzero exit status (`2`) instead of reporting success.
   - `tests/integration/config.cpp`: Test the 1 MiB `readSettings()` limit with valid JSON padded past 1 MiB (and verify the unpadded object loads cleanly) instead of whitespace-only input.
+
+### Follow-up: Structural enforcement (`/correct`)
+
+Encoded recurring failure classes from the last 25 commits into types, `static_assert`s, shared tables, and a repo check script (`scripts/check.ps1`) wired into CTest (`repo.checks`) and CI:
+
+- **Shared-memory IPC metadata (`shared-word-ipc`):** Extracted `SharedWord<T>`/`Counter` into `src/ipc/include/ipc/shared_word.hpp`, converted all 7 `Block` metadata fields in `src/ipc/include/ipc/channel.hpp` from raw `volatile LONG`/`LONG` to `Counter`, and added `is_standard_layout_v<Block>`, `is_trivially_destructible_v<Block>`, and `sizeof(Block)` `static_assert`s.
+- **Built-in effect kinds:** Added `builtinKinds[]` and compile-time consistency `static_assert`s in `src/config/include/config/parameters.hpp`, reused it in `settings.cpp` and `rack.hpp`, and added a `createProcessor()` loop check in `tests/integration/chain.cpp`.
+- **Worker thread termination and lost wakes (`guarded-threads`, `no-terminate`):** Added RAII `FinishGuard` and `try`/`catch (...)` around `VSTMic.Plugin.exe`'s audio `std::jthread` so `finished.value` is always signaled on exit or exception.
+- **Fixed-size path buffers and aborting format calls (`single-win32-helpers`, `no-aborting-swprintf`):** Reused `executablePath()` and dynamic `RegGetValueW` sizing in `src/tray/include/tray/shell.hpp`, and replaced the remaining `swprintf_s` calls in `src/ui/settings_view.hpp` with `_snwprintf_s(..., _TRUNCATE)`.
+- **CI/CTest gate:** Added `scripts/check.ps1` and registered `repo.checks` in `tests/CMakeLists.txt`. Added the enforcement table to `AGENTS.md`.

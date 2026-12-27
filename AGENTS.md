@@ -62,3 +62,16 @@ ctest --preset release
 - For visual changes, inspect `build/windows/bin/Release/VSTMic.exe --preview` with audio disabled. Use the actual app for authorized hardware checks. Keep live audio and opt-in cable tests out of routine CTest runs.
 - Record reliability changes, remaining gaps and verification evidence in docs/reliability.md. Update affected documentation as implementation changes. Distinguish automated, synthetic and hardware results. State what remains unverified.
 - Review the diff, run `git diff --check` and make focused local commits for completed work. Preserve unrelated edits and exclude build output, personal settings, plugin state and local tool metadata. Report the commit and relevant test results.
+
+## Enforcement
+
+| Rule | Enforced by |
+| --- | --- |
+| Cross-process IPC metadata uses synchronized `Counter`/`SharedWord<T>` and standard layout | `src/ipc/include/ipc/shared_word.hpp`, `static_assert` in `channel.hpp` and `control.hpp`, `repo.checks` (`shared-word-ipc`) |
+| Built-in effect kinds stay in sync across config, UI, and factory | `builtinKinds` + `static_assert` in `src/config/include/config/parameters.hpp`, `engine.chain` |
+| Worker and engine threads catch exceptions and wake join waiters cleanly | `FinishGuard` in `src/plugin/main.cpp`, `dspFailed` in `src/engine/main.cpp`, `repo.checks` (`guarded-threads`, `no-terminate`) |
+| No stale cached `VSTMIC_VERSION` in CMake or CI | `unset(VSTMIC_VERSION CACHE)` in `CMakeLists.txt`, `repo.checks` (`cmake-version-cache`) |
+| New chains start empty with no preselected devices | `repo.checks` (`empty-defaults`), `config.settings` |
+| No aborting `swprintf_s` or duplicated Win32 path/dialog/env helpers | `src/ipc/include/ipc/winutil.hpp`, `src/ui/view.hpp`, `repo.checks` (`no-aborting-swprintf`, `single-win32-helpers`) |
+| Oversized or malformed settings/presets are rejected without losing valid backups | `config.settings`, `ui.settings` |
+| Live toggles, warm standby, and independent retry/bypass work without restarting healthy stages | `plugin.recovery`, `engine.chain`, `ui.settings` |

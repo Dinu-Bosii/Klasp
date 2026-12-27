@@ -51,3 +51,7 @@ add_test(NAME config.settings COMMAND config_test)
 add_executable(client_test integration/client.cpp)
 target_link_libraries(client_test PRIVATE vstmic_options vstmic_ipc user32)
 add_test(NAME ipc.client COMMAND client_test)
+
+find_program(PWSH_EXE NAMES pwsh powershell REQUIRED)
+add_test(NAME repo.checks
+         COMMAND ${PWSH_EXE} -NoProfile -ExecutionPolicy Bypass -File "${PROJECT_SOURCE_DIR}/scripts/check.ps1" -Root "${PROJECT_SOURCE_DIR}")
