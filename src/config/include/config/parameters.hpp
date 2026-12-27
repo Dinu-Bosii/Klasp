@@ -11,6 +11,9 @@ struct Settings {
     double attackMs = 10;
     double releaseMs = 120;
     double makeupDb = 0;
+    double ceilingDb = -1;
+    double limiterReleaseMs = 60;
+    double limiterLookahead = 0;
 };
 
 struct Field {
@@ -19,6 +22,7 @@ struct Field {
     wchar_t const* label;
     double low, high, step;
     double Settings::* value;
+    bool toggle = false;
 };
 inline constexpr Field fields[]{
     {L"highpass", L"highPassHz", L"Cutoff (Hz)", 0, 500, 5, &Settings::highPassHz},
@@ -29,5 +33,8 @@ inline constexpr Field fields[]{
     {L"compressor", L"makeupDb", L"Makeup (dB)", -24, 18, 1, &Settings::makeupDb},
     {L"compressor", L"attackMs", L"Attack (ms)", 0.1, 200, 1, &Settings::attackMs},
     {L"compressor", L"releaseMs", L"Release (ms)", 5, 2000, 5, &Settings::releaseMs},
+    {L"limiter", L"ceilingDb", L"Ceiling (dB)", -24, 0, 0.5, &Settings::ceilingDb},
+    {L"limiter", L"limiterReleaseMs", L"Release (ms)", 5, 1000, 5, &Settings::limiterReleaseMs},
+    {L"limiter", L"limiterLookahead", L"Smooth lookahead (3 ms)", 0, 1, 1, &Settings::limiterLookahead, true},
 };
 }

@@ -54,5 +54,44 @@ int main() {
     };
     if (!ramp(-200, 0.55f, 0.1f)) return 9;
     if (!ramp(0, 0.55f, 1.f) || !ramp(0, 1.f, 1.f)) return 10;
+
+    // Limiter: below-ceiling passthrough, stereo-linked brickwall clamp, smooth release.
+    Settings limCfg;
+    limCfg.ceilingDb = -6;
+    limCfg.limiterReleaseMs = 60;
+    const float ceiling = float(std::pow(10.0, -6.0 / 20.0));
+    Limiter lim(limCfg);
+    float quiet[]{0.25f, -0.25f};
+    lim.apply(quiet, 1);
+    if (quiet[0] != 0.25f || quiet[1] != -0.25f) return 11;
+    float peak[]{0.5f, -1.0f};
+    lim.apply(peak, 1);
+    if (!std::isfinite(peak[0]) || !std::isfinite(peak[1]) ||
+        std::abs(peak[1] + ceiling) > 0.0001f ||
+        std::abs(peak[0] - 0.5f * ceiling) > 0.0001f) return 12;
+    float tail[2]{0.1f, 0.1f};
+    for (int i = 0; i < 48000; ++i) {
+        tail[0] = tail[1] = 0.1f;
+        lim.apply(tail, 1);
+    }
+    if (std::abs(tail[0] - 0.1f) > 0.0001f || std::abs(tail[1] - 0.1f) > 0.0001f) return 13;
+
+    // Lookahead limiter: reports 144 frames latency, clamps peaks cleanly with no overshoot.
+    limCfg.limiterLookahead = 1;
+    Limiter look(limCfg);
+    if (look.latency() != Limiter::lookaheadFrames) return 14;
+    float silent[2]{};
+    for (unsigned i = 0; i < Limiter::lookaheadFrames; ++i) {
+        silent[0] = silent[1] = 0.f;
+        look.apply(silent, 1);
+    }
+    float maxAbs = 0;
+    for (int i = 0; i < 350; ++i) {
+        float s[2]{i == 0 ? 1.0f : 0.1f, i == 0 ? -1.0f : 0.1f};
+        look.apply(s, 1);
+        if (!std::isfinite(s[0]) || !std::isfinite(s[1])) return 15;
+        maxAbs = std::max(maxAbs, std::max(std::abs(s[0]), std::abs(s[1])));
+    }
+    if (maxAbs > ceiling + 0.0001f) return 16;
     return 0;
 }

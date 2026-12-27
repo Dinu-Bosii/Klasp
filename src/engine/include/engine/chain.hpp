@@ -40,9 +40,13 @@ class SignalChain {
         if constexpr (std::is_same_v<T, Biquad>) {
             current = node.shelf ? Biquad::highShelf(params.shelfHz, params.shelfDb)
                                  : Biquad::highPass(params.highPassHz);
-        } else {
+        } else if constexpr (std::is_same_v<T, Compressor>) {
             auto next = Compressor(params);
             next.inheritEnvelope(current);
+            current = next;
+        } else {
+            auto next = Limiter(params);
+            next.inheritGain(current);
             current = next;
         }
         current.apply(samples, frames);
@@ -63,8 +67,10 @@ class SignalChain {
                     if constexpr (std::is_same_v<T, Biquad>) {
                         current = node.shelf ? Biquad::highShelf(params.shelfHz, params.shelfDb)
                                              : Biquad::highPass(params.highPassHz);
-                    } else {
+                    } else if constexpr (std::is_same_v<T, Compressor>) {
                         current = Compressor(params);
+                    } else {
+                        current = Limiter(params);
                     }
                 } else {
                     current.reset();
@@ -129,6 +135,9 @@ public:
                 processBuiltin(node, *filter, samples, frames, stageEnabled, publish);
             } else if (auto* comp = std::get_if<Compressor>(&node.processor)) {
                 processBuiltin(node, *comp, samples, frames, stageEnabled, publish);
+            } else if (auto* lim = std::get_if<Limiter>(&node.processor)) {
+                processBuiltin(node, *lim, samples, frames, stageEnabled, publish);
+                if (stageEnabled) latency += lim->latency();
             } else {
                 auto& effect = std::get<Plugin>(node.processor);
                 bool ok = effect->process(samples, frames, remainingMs(submitted, Clock::now()), stageEnabled);

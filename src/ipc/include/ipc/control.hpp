@@ -152,7 +152,7 @@ struct Control {
     Handle mapping;
     State* state;
     Control(const wchar_t* name, bool owner)
-        : Control(std::wstring(name) + L".v4", owner) {}
+        : Control(std::wstring(name) + L".v5", owner) {}
 private:
     Control(const std::wstring& name, bool owner)
         : mapping(owner ? CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,

@@ -17,7 +17,10 @@ void verifySettings(SettingsView& view) {
     view.updateSave();
     if (!view.get<Button>(L"Apply").IsEnabled()) throw hresult_error(E_FAIL, L"Route selection");
     view.savedText = view.serialize();
-    if (view.recovering || view.rack.rows.empty()) throw hresult_error(E_FAIL, L"Missing default chain");
+    if (view.recovering || !view.rack.rows.empty()) throw hresult_error(E_FAIL, L"New chain should start empty");
+    view.rack.appendEffect(0);
+    view.savedText = view.serialize();
+    if (view.rack.rows.size() != 1) throw hresult_error(E_FAIL, L"Append initial effect");
     {
         auto toggle = view.rack.rows[0].FindName(L"Power").as<ToggleButton>();
         bool originalPower = toggle.IsChecked().Value();

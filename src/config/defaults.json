@@ -1,10 +1,7 @@
 {
-  "highPassHz": 80,
-  "shelfHz": 7500,
-  "shelfDb": -3,
-  "thresholdDb": -18,
-  "ratio": 3,
-  "attackMs": 10,
-  "releaseMs": 120,
-  "makeupDb": 0
+  "input": "",
+  "output": "",
+  "inputGain": 0,
+  "outputGain": 0,
+  "chain": []
 }

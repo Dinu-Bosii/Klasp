@@ -6,6 +6,8 @@
 using namespace vstmic;
 int main() {
     winrt::init_apartment();
+    auto empty = parseSettings("{}");
+    if (!empty.input.empty() || !empty.output.empty() || !empty.stages.empty()) return 17;
     auto settings = parseSettings(R"({"thresholdDb":-20,"ratio":2})");
     if (!settings.input.empty() || !settings.output.empty()) return 17;
     if (settings.stages.size() != 3 || settings.stages[0].kind != L"highpass" ||
@@ -44,6 +46,21 @@ int main() {
         chain[2].id != L"dead-beef" || !chain[2].enabled) return 3;
     session.stages.clear();
     if (!parseSettings(serializeSettings(session)).stages.empty()) return 4;
+    {
+        auto limSession = parseSettings(R"({"input":"A","output":"B","chain":[{"type":"limiter","ceilingDb":-3.5,"limiterReleaseMs":80,"limiterLookahead":1}]})");
+        auto limRoundTrip = parseSettings(serializeSettings(limSession));
+        if (limRoundTrip.stages.size() != 1 || limRoundTrip.stages[0].kind != L"limiter" ||
+            limRoundTrip.stages[0].params.ceilingDb != -3.5 ||
+            limRoundTrip.stages[0].params.limiterReleaseMs != 80 ||
+            limRoundTrip.stages[0].params.limiterLookahead != 1) return 23;
+        for (auto bad : {
+            R"({"input":"","output":"","chain":[{"type":"limiter","ceilingDb":1}]})",
+            R"({"input":"","output":"","chain":[{"type":"limiter","limiterReleaseMs":1}]})",
+            R"({"input":"","output":"","chain":[{"type":"limiter","limiterLookahead":2}]})"}) {
+            try { parseSettings(bad); return 24; }
+            catch (const std::runtime_error&) {}
+        }
+    }
 
     auto path = std::filesystem::temp_directory_path() /
         (L"vstmic-settings-" + std::to_wstring(GetCurrentProcessId()) + L"-" +

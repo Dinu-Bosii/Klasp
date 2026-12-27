@@ -1,6 +1,7 @@
 #pragma once
 #include "config/parameters.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -83,6 +84,82 @@ public:
             stereo[i+1] = float(stereo[i+1] * gain);
         }
         if (envelope < 1e-25) envelope = 0;
+    }
+};
+
+class Limiter {
+public:
+    static constexpr unsigned lookaheadFrames = 144; // 3 ms at 48 kHz
+private:
+    double ceiling, release, attack;
+    double gain = 1;
+    bool lookahead;
+    std::array<float, 2 * lookaheadFrames> delayLine{};
+    std::array<double, lookaheadFrames> targetWindow{};
+    unsigned cursor = 0;
+    static double coefficient(double ms) { return std::exp(-1000 / (ms * rate)); }
+
+public:
+    void inheritGain(const Limiter& old) {
+        gain = old.gain;
+        if (lookahead && old.lookahead) {
+            delayLine = old.delayLine;
+            targetWindow = old.targetWindow;
+            cursor = old.cursor;
+        }
+    }
+    void reset() {
+        gain = 1;
+        delayLine.fill(0.f);
+        targetWindow.fill(1.0);
+        cursor = 0;
+    }
+    unsigned latency() const { return lookahead ? lookaheadFrames : 0; }
+
+    explicit Limiter(const Settings& s)
+        : ceiling(std::pow(10., s.ceilingDb / 20)),
+          release(coefficient(s.limiterReleaseMs)),
+          attack(1.0 - std::exp(-4.0 / lookaheadFrames)),
+          lookahead(s.limiterLookahead >= 0.5) {
+        targetWindow.fill(1.0);
+    }
+
+    void apply(float* stereo, unsigned frames) {
+        if (!lookahead) {
+            for (unsigned i = 0; i < frames * 2; i += 2) {
+                const double level = std::max(std::abs(stereo[i]), std::abs(stereo[i + 1]));
+                const double desired = level > ceiling ? ceiling / level : 1.0;
+                gain = desired < gain ? desired : 1.0 - (1.0 - gain) * release;
+                stereo[i] = float(stereo[i] * gain);
+                stereo[i + 1] = float(stereo[i + 1] * gain);
+            }
+            if (1.0 - gain < 1e-12) gain = 1.0;
+            return;
+        }
+        for (unsigned i = 0; i < frames * 2; i += 2) {
+            const float inL = stereo[i];
+            const float inR = stereo[i + 1];
+            const double inLevel = std::max(std::abs(double(inL)), std::abs(double(inR)));
+            targetWindow[cursor] = inLevel > ceiling ? ceiling / inLevel : 1.0;
+
+            const float outL = delayLine[2 * cursor];
+            const float outR = delayLine[2 * cursor + 1];
+            delayLine[2 * cursor] = inL;
+            delayLine[2 * cursor + 1] = inR;
+            cursor = (cursor + 1) % lookaheadFrames;
+
+            const double minTarget = *std::min_element(targetWindow.begin(), targetWindow.end());
+            if (minTarget < gain)
+                gain += (minTarget - gain) * attack;
+            else
+                gain = std::min(minTarget, 1.0 - (1.0 - gain) * release);
+
+            const double outLevel = std::max(std::abs(double(outL)), std::abs(double(outR)));
+            const double applied = (outLevel * gain > ceiling && outLevel > 0) ? ceiling / outLevel : gain;
+            stereo[i] = float(outL * applied);
+            stereo[i + 1] = float(outR * applied);
+        }
+        if (1.0 - gain < 1e-12) gain = 1.0;
     }
 };
 }

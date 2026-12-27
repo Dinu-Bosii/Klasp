@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
     pacer.recordWake(pacerOrigin + 114324us);
     if (pacer.due() != pacerOrigin + 124324us || pacer.lateInputs != 1 ||
         std::abs(pacer.maxInputLag - 74.324) >= 0.001) return 30;
-    auto settings = parseSettings("{}");
+    auto settings = parseSettings(R"({"highPassHz":80})");
     // Monitoring indices follow saved rows, even when disabled rows are skipped.
     State state{};
     settings.stages[0].enabled = false;
@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
     // Live built-in toggle off/on crossfades and bypasses without rebuilding SignalChain.
     {
         State toggleState{};
-        auto toggleCfg = parseSettings("{}");
+        auto toggleCfg = parseSettings(R"({"highPassHz":80})");
         toggleCfg.stages[0].enabled = false;
         toggleCfg.stages[1].enabled = false;
         toggleCfg.stages[2].enabled = true;
@@ -136,6 +136,27 @@ int main(int argc, char** argv) {
         samples.fill(1.f);
         toggleChain.process(samples.data(), 480);
         if (!(samples.front() > 0.99f && std::abs(samples.back() - 0.501187f) < 0.005f)) return 35;
+    }
+    // Live limiter stage clamps peaks to ceiling and follows live ceiling edits.
+    {
+        State limState{};
+        auto limCfg = parseSettings(R"({"input":"","output":"","chain":[{"type":"limiter","ceilingDb":-6,"limiterReleaseMs":60}]})");
+        SignalChain limChain(limState, limCfg, true);
+        samples.fill(1.f);
+        limChain.process(samples.data(), 480);
+        if (std::abs(samples.back() - 0.501187f) > 0.005f) return 36;
+        Settings limParams;
+        limParams.ceilingDb = -12;
+        limState.params[0].publish(limParams, 0);
+        samples.fill(1.f);
+        limChain.process(samples.data(), 480);
+        if (std::abs(samples.back() - 0.251189f) > 0.005f) return 37;
+        limParams.limiterLookahead = 1;
+        limState.params[0].publish(limParams, 0);
+        samples.fill(0.f);
+        if (limChain.process(samples.data(), 480) != Limiter::lookaheadFrames) return 38;
+        limState.stage[0].enabled = 0;
+        if (limChain.process(samples.data(), 480) != 0) return 39;
     }
     return 0;
 }

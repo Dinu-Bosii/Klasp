@@ -10,7 +10,7 @@ Start with [README](README.md) and [architecture](docs/architecture.md). Consult
 
 - Keep device names, plugin choices and personal identifiers out of tracked defaults and examples. Keep one persistent configuration. Preserve device selections, stage order, disabled stages, stable plugin instance IDs and per-instance snapshots across edits and recovery.
 - Let users select both endpoints. Never silently substitute another microphone or enable self-monitoring by default.
-- Start new chains with built-in high-pass, high shelf and compressor effects only. Keep third-party plugins optional, removable and reorderable.
+- Start new chains empty. Keep built-in effects (high-pass filter, high shelf, compressor, limiter) and third-party VST3 plugins optional, removable and reorderable.
 - Keep audio running while hidden. Only an explicit click on the caption minimize button sends the window to the tray. Preserve normal taskbar behaviour. Closing the main window quits the app. Relaunching should restore access to the controls.
 - Preserve the native WinUI 3 design, seamless title bar, charcoal and orange palette, aligned square segmented dBFS meters, drag handles and per-effect menus. Show one actionable status with a colour indicator. Autosave valid edits. Keep explicit approval for recovery and offer a retry after save failures.
 

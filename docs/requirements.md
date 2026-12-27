@@ -8,7 +8,7 @@ These are design goals. See the [README](../README.md) for available features, t
 
 - Let people choose a capture device and a playback destination. Require an explicit selection on first use. Never switch to a different microphone automatically.
 - Support headphones, virtual audio cables and interfaces with loopback through Windows audio endpoints. Keep self-monitoring opt-in.
-- Start with a high-pass filter, high shelf and compressor. Allow any stage to be added, moved, disabled or removed. Load third-party VST3 effects only when selected.
+- Start with an empty chain. Offer built-in high-pass filter, high shelf, compressor, and limiter effects. Allow any stage to be added, moved, disabled, or removed. Load third-party VST3 effects only when selected.
 - Save one configuration with the device IDs, ordered chain and bypass settings. Keep separate plugin snapshots for each instance. Offer recovery from a valid backup.
 - Show levels and clipping at the input, output and each effect. Identify unavailable devices and failed plugins.
 

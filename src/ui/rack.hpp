@@ -24,16 +24,18 @@ struct Rack {
     std::vector<FrameworkElement> rows;
     std::vector<StageMeter> meters;
     std::vector<std::vector<std::pair<NumberBox, const vstmic::Field*>>> controls;
+    std::vector<std::vector<std::pair<CheckBox, const vstmic::Field*>>> toggles;
     static std::wstring title(Stage const& s) {
         if (s.kind == L"highpass") return L"High-pass filter";
         if (s.kind == L"shelf") return L"High shelf";
         if (s.kind == L"compressor") return L"Compressor";
+        if (s.kind == L"limiter") return L"Limiter";
         return std::filesystem::path(s.path).stem().wstring();
     }
 
     void discover() {
         namespace fs = std::filesystem;
-        catalog = {{L"highpass", {}}, {L"shelf", {}}, {L"compressor", {}}};
+        catalog = {{L"highpass", {}}, {L"shelf", {}}, {L"compressor", {}}, {L"limiter", {}}};
         for (auto var : {L"CommonProgramFiles", L"LOCALAPPDATA"}) {
             wchar_t base[32768]{};
             if (!GetEnvironmentVariableW(var, base, 32768)) continue;
@@ -46,7 +48,7 @@ struct Rack {
                 catalog.push_back({L"vst3", it->path().wstring()});
             }
         }
-        std::sort(catalog.begin()+3, catalog.end(), [](const auto& a, const auto& b) {return title(a) < title(b);});
+        std::sort(catalog.begin()+4, catalog.end(), [](const auto& a, const auto& b) {return title(a) < title(b);});
 
     }
 
@@ -58,6 +60,9 @@ struct Rack {
                 double v = box.Value();
                 if (!std::isfinite(v)) throw hresult_invalid_argument();
                 stage.params.*(field->value) = v;
+            }
+            for (auto& [check, field] : toggles[i]) {
+                stage.params.*(field->value) = check.IsChecked().Value() ? 1.0 : 0.0;
             }
         }
     }
@@ -74,6 +79,30 @@ struct Rack {
                 grid.ColumnSpacing(12);
                 for (int j = 0; j < 3; ++j) grid.ColumnDefinitions().Append(ColumnDefinition());
                 panel.Children().Append(grid);
+            }
+            if (f.toggle) {
+                CheckBox check;
+                check.FontFamily(Media::FontFamily(L"Bahnschrift"));
+                check.Name(f.key);
+                TextBlock label;
+                label.FontFamily(Media::FontFamily(L"Bahnschrift"));
+                label.Text(hstring(f.label));
+                label.TextLineBounds(TextLineBounds::Tight);
+                label.VerticalAlignment(VerticalAlignment::Center);
+                check.Content(label);
+                check.Padding({8, 0, 0, 0});
+                check.VerticalContentAlignment(VerticalAlignment::Center);
+                check.IsChecked(s.params.*(f.value) >= 0.5);
+                check.VerticalAlignment(VerticalAlignment::Bottom);
+                check.Margin({0, 0, 0, 0});
+                check.MinHeight(32);
+                Grid::SetColumn(check, col);
+                toggles.back().emplace_back(check, &f);
+                auto changed = [this](auto&&, auto&&) { view.needsCheck = true; };
+                check.Checked(changed);
+                check.Unchecked(changed);
+                grid.Children().Append(check);
+                continue;
             }
             NumberBox box;
             box.FontFamily(Media::FontFamily(L"Bahnschrift"));
@@ -276,6 +305,8 @@ struct Rack {
         stages[i].params = {};
         for (auto& [box, field] : controls.at(i))
             box.Value(stages[i].params.*(field->value));
+        for (auto& [check, field] : toggles.at(i))
+            check.IsChecked(stages[i].params.*(field->value) >= 0.5);
         view.needsCheck = true;
     }
     void rebuild() {
@@ -290,6 +321,7 @@ struct Rack {
         meters.clear();
         offsets.clear();
         controls.clear();
+        toggles.clear();
         for (size_t i = 0; i < stages.size(); ++i) {
             auto& s = stages[i];
             auto row = Markup::XamlReader::Load(rowLayout).as<FrameworkElement>();
@@ -298,6 +330,7 @@ struct Rack {
             offsets.emplace_back();
             row.RenderTransform(offsets.back());
             controls.emplace_back();
+            toggles.emplace_back();
             auto caption = title(s);
             auto name = row.FindName(L"Title").as<TextBlock>();
             name.Text(caption);
