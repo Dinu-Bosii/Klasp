@@ -49,71 +49,76 @@ static void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
     ipc.block->editor = editor.handle();
     Handle finished(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     std::jthread audio([&] {
-        ParameterChanges params(256);
-        float samples[4][Block::limit]{};
-        float* in[]{samples[0], samples[1]};
-        float* out[]{samples[2], samples[3]};
-        AudioBusBuffers input, output;
-        input.numChannels = output.numChannels = 2;
-        input.channelBuffers32 = in;
-        output.channelBuffers32 = out;
-        ProcessData data;
-        data.inputs = &input;
-        data.outputs = &output;
-        data.numInputs = data.numOutputs = 1;
-        auto& block = *ipc.block;
-        processor->setProcessing(true);
-        AudioPriority priority;
-        SetEvent(ipc.ready.value);
-        while (WaitForSingleObject(ipc.request.value, INFINITE) == WAIT_OBJECT_0) {
-            auto n = block.frames;
-            if (!n) {
-                editor.parameterChanged.store(false);
-                params.clearQueue();
-                editor.changes.transferChangesTo(params);
-                if (params.getParameterCount() > 0) {
-                    constexpr unsigned flushFrames = 64;
-                    data.numSamples = flushFrames;
-                    input.silenceFlags = output.silenceFlags = 0;
-                    std::fill_n(in[0], flushFrames, 0.f);
-                    std::fill_n(in[1], flushFrames, 0.f);
-                    std::fill_n(out[0], flushFrames, 0.f);
-                    std::fill_n(out[1], flushFrames, 0.f);
-                    data.inputParameterChanges = &params;
-                    processor->process(data);
-                }
-                break;
-            }
-            if (n > Block::limit) break;
-            if (editor.takeLatencyChange()) {
-                processor->setProcessing(false);
-                SetEvent(requestChange.value);
-                if (WaitForSingleObject(resumed.value, INFINITE) != WAIT_OBJECT_0 || !activated) {
-                    SetEvent(finished.value);
-                    return;
-                }
-                processor->setProcessing(true);
-            }
-            data.numSamples = int32(n);
-            input.silenceFlags = output.silenceFlags = 0;
-            for (unsigned i = 0; i < n; ++i) {
-                in[0][i] = block.input[i * 2];
-                in[1][i] = block.input[i * 2 + 1];
-                out[0][i] = out[1][i] = 0;
-            }
-            params.clearQueue();
-            if (editor.parameterChanged.exchange(false)) block.parameterRevision.increment();
-            editor.changes.transferChangesTo(params);
-            data.inputParameterChanges = &params;
-            if (processor->process(data) != kResultOk) break;
-            for (unsigned i = 0; i < n; ++i) {
-                block.output[i * 2] = out[0][i];
-                block.output[i * 2 + 1] = out[1][i];
-            }
+        struct FinishGuard {
+            HANDLE event;
+            ~FinishGuard() { SetEvent(event); }
+        } guard{finished.value};
+        try {
+            ParameterChanges params(256);
+            float samples[4][Block::limit]{};
+            float* in[]{samples[0], samples[1]};
+            float* out[]{samples[2], samples[3]};
+            AudioBusBuffers input, output;
+            input.numChannels = output.numChannels = 2;
+            input.channelBuffers32 = in;
+            output.channelBuffers32 = out;
+            ProcessData data;
+            data.inputs = &input;
+            data.outputs = &output;
+            data.numInputs = data.numOutputs = 1;
+            auto& block = *ipc.block;
+            processor->setProcessing(true);
+            AudioPriority priority;
             SetEvent(ipc.ready.value);
+            while (WaitForSingleObject(ipc.request.value, INFINITE) == WAIT_OBJECT_0) {
+                auto n = block.frames;
+                if (!n) {
+                    editor.parameterChanged.store(false);
+                    params.clearQueue();
+                    editor.changes.transferChangesTo(params);
+                    if (params.getParameterCount() > 0) {
+                        constexpr unsigned flushFrames = 64;
+                        data.numSamples = flushFrames;
+                        input.silenceFlags = output.silenceFlags = 0;
+                        std::fill_n(in[0], flushFrames, 0.f);
+                        std::fill_n(in[1], flushFrames, 0.f);
+                        std::fill_n(out[0], flushFrames, 0.f);
+                        std::fill_n(out[1], flushFrames, 0.f);
+                        data.inputParameterChanges = &params;
+                        processor->process(data);
+                    }
+                    break;
+                }
+                if (n > Block::limit) break;
+                if (editor.takeLatencyChange()) {
+                    processor->setProcessing(false);
+                    SetEvent(requestChange.value);
+                    if (WaitForSingleObject(resumed.value, INFINITE) != WAIT_OBJECT_0 || !activated)
+                        return;
+                    processor->setProcessing(true);
+                }
+                data.numSamples = int32(n);
+                input.silenceFlags = output.silenceFlags = 0;
+                for (unsigned i = 0; i < n; ++i) {
+                    in[0][i] = block.input[i * 2];
+                    in[1][i] = block.input[i * 2 + 1];
+                    out[0][i] = out[1][i] = 0;
+                }
+                params.clearQueue();
+                if (editor.parameterChanged.exchange(false)) block.parameterRevision.increment();
+                editor.changes.transferChangesTo(params);
+                data.inputParameterChanges = &params;
+                if (processor->process(data) != kResultOk) break;
+                for (unsigned i = 0; i < n; ++i) {
+                    block.output[i * 2] = out[0][i];
+                    block.output[i * 2 + 1] = out[1][i];
+                }
+                SetEvent(ipc.ready.value);
+            }
+            processor->setProcessing(false);
+        } catch (...) {
+            try { processor->setProcessing(false); } catch (...) {}
         }
-        processor->setProcessing(false);
-        SetEvent(finished.value);
     });
     HANDLE events[]{finished.value, requestChange.value};
     for (;;) {
