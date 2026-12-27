@@ -200,7 +200,8 @@ void verifySettings(SettingsView& view) {
             throw hresult_error(E_FAIL, L"Footer format mode");
         view.toggleFooterMode(false);
         auto metricsText = std::wstring(view.get<TextBlock>(L"FooterInfo").Text());
-        if (metricsText.find(L"ms est") == std::wstring::npos || metricsText.find(L"MB") == std::wstring::npos)
+        if (metricsText.find(L'~') == std::wstring::npos || metricsText.find(L" ms") == std::wstring::npos ||
+            metricsText.find(L"est") != std::wstring::npos || metricsText.find(L"MB") == std::wstring::npos)
             throw hresult_error(E_FAIL, L"Footer metrics mode");
         view.toggleFooterMode(false);
         if (view.get<TextBlock>(L"FooterInfo").Text() != L"WASAPI   /   48 kHz   /   Stereo")

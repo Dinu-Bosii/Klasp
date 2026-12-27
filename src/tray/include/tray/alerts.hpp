@@ -8,8 +8,6 @@ class DeviceAlert {
     std::optional<Phase> lastNotified;
 
 public:
-    void reset() { lastNotified.reset(); }
-
     const wchar_t* update(Phase phase) {
         switch (phase) {
         case Phase::disconnectedInput:

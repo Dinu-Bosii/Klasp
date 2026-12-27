@@ -134,5 +134,22 @@ int main() {
         catch (const std::runtime_error&) {}
     }
     std::filesystem::remove_all(stateDir);
+    // Accept valid settings below 1 MiB and reject valid settings padded past 1 MiB.
+    auto sizePath = std::filesystem::temp_directory_path() /
+        (L"vstmic-size-" + std::to_wstring(GetCurrentProcessId()) + L".json");
+    {
+        std::ofstream okFile(sizePath, std::ios::binary | std::ios::trunc);
+        okFile << R"({"input":"","output":"","chain":[]})";
+    }
+    try { readSettings(sizePath); }
+    catch (const std::exception&) { std::filesystem::remove(sizePath); return 24; }
+    {
+        std::ofstream huge(sizePath, std::ios::binary | std::ios::trunc);
+        huge << R"({"input":"","output":"","chain":[]})";
+        std::string chunk(65536, ' ');
+        for (int i = 0; i < 17; ++i) huge << chunk;
+    }
+    try { readSettings(sizePath); std::filesystem::remove(sizePath); return 25; }
+    catch (const std::runtime_error&) { std::filesystem::remove(sizePath); }
     return 0;
 }

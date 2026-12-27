@@ -230,3 +230,30 @@ Applied fixes, performance optimizations, and deduplication across `src/`:
   - **Claude Opus 5.5 (Low)** (`agy`) caught a lost-wake race on rapid disable → re-enable (`WaitResult::resume`), duplicated built-in toggle code (`processBuiltin()`), oversized packet fallthrough, stale `editorHwnd` while warm, and `return` vs `continue` in `SettingsView::publish()`. All fixed, plus a back-to-back disable → re-enable regression test in `tests/reliability/recovery.cpp`.
   - **Codex** (`codex exec review --uncommitted`, `gpt-6.1-sol`, medium effort) caught a P2 bug where editing a disabled built-in effect, autosaving, and then re-enabling it left the engine using stale parameters. Fixed by republishing built-in parameters before enabling in `SettingsView::publish()` and reading/resetting state on re-enable in `SignalChain::processBuiltin()`, plus polling pending replies while warm and unconditionally transferring queued editor changes on graceful shutdown. Regression tests added in `tests/integration/ui.hpp` and `tests/integration/chain.cpp`.
 - **Unverified:** Live hardware check with third-party VST3 plugins (editor-visible countdown pause, audible continuity during toggle, and shutdown parameter flush on a real split processor/controller plugin).
+
+## 2026-12-27 — Full crash, resource, and code-hygiene audit
+
+Audited `src/`, `scripts/`, and `CMakeLists.txt` with Claude Sonnet 5.5 (Low) reviewing `config/`, `tray/`, `scripts/`, and `CMakeLists.txt`, and applied all 15 fixes (`C1` to `C6`, `R1` to `R5`, `U1` to `U4`):
+
+- **Crash and termination hardening (`C1` to `C6`):** Caught unexpected exceptions in `Effect::manager` and `route()`'s `dsp` `std::jthread` (avoiding `std::terminate()`), replaced `std::terminate()` in `VSTMic.Plugin.exe`'s STA wait loop with a clean stop-and-exit break, switched `SettingsView::updateFooter()` from `swprintf_s` to `_snwprintf_s(..., _TRUNCATE)`, rejected `INVALID_HANDLE_VALUE` in `Handle`, passed the main window `HWND` to file dialogs via `View::pickFile()`, capped `readSettings()` at 1 MiB, and null-checked `CreatePopupMenu()` in `Tray::menu()`.
+- **Resource reductions (`R1` to `R5`):** Replaced per-sample `std::min_element` in lookahead `Limiter::apply()` with an O(1) sliding minimum over `float` targets, guarded `Editor::warmView()` with `Snapshot::restored()` so fresh plugins skip view creation, deferred `rack.discover()` until **+ Add Plugin** or **Import config…** with pre-extracted sort stems, cached the tray icon color and `Routing::enumerator`, raised unplugged tray reconcile polling from 5 s to 30 s, and cached `settingsPath()` with a growing buffer.
+- **Hygiene and deduplication (`U1` to `U4`):** Unified `parseSettings()` and `validateSession()`, extracted `View::pickFile()` and `View::envVar()`, deleted unused `DeviceAlert::reset()`, cleaned up temp files on failed `saveSettings()`, added explicit `<cstring>` and `<stdexcept>` includes in `src/config/settings.cpp`, and cached `Effect::warningCode` as an atomic instead of dereferencing `worker` across threads.
+
+### Verification
+
+- **Release build:** Passed (`cmake --build --preset release`).
+- **CTest (`ctest --preset release --output-on-failure`):** `10/10` passed in `11.75 s`, including new regression checks for lookahead `Limiter` sliding-minimum recovery (`audio.dsp`) and rejecting `VSTMic.json` over 1 MiB (`config.settings`).
+- **60-second synthetic soak (`dsp_test.exe --soak 60`, saved chain with fresh worker):** Passed (`exit 0`).
+  - Packets `6000/6000`, `DSP >10ms`: `0` (max `5.24 ms`), `Input wakeups >10ms late`: `0` (max `1.51 ms`), `DSP queue waits >10ms`: `0` (max `0.15 ms`), max submit-to-processed `5.26 ms`.
+  - Fallback frames: `0`, expired: `0`, queue loss: `0`, underruns: `0`, drops: `0`, nonfinite samples: `0`.
+  - `DSP ms (p50/p95/p99/p99.9)`: `1.2 / 2.2 / 2.8 / 3.8`; `Submit to processed ms`: `1.2 / 2.3 / 2.8 / 3.8`.
+  - Plugin A: `6000` processed, `0` bypassed, alignment `3262` frames unconfirmed.
+- **Unverified:** Live hardware check with physical endpoints.
+
+### Follow-up: Version cache fix and Codex review
+
+- **CMake version cache fix:** Replaced the cached `VSTMIC_VERSION` variable in `CMakeLists.txt` with `unset(VSTMIC_VERSION CACHE)` and an optional `VSTMIC_VERSION_OVERRIDE` cache variable (default empty, falling back to `PROJECT_VERSION`). Updated `.github/workflows/windows.yml` to pass `-DVSTMIC_VERSION_OVERRIDE`. Rebuilding updated both `VSTMic.Engine.exe --version` (`VSTMic 0.3.4`) and `VSTMic.UI.exe` `ProductVersion` (`0.3.4`).
+- **Codex review (`codex exec review --uncommitted`, `gpt-6.3-astra`, medium effort):** Found three P2 issues, all fixed:
+  - `src/plugin/main.cpp`: On `MsgWaitForMultipleObjects` failure, set `activated = false` and signal `resumed.value` before `ipc.request.value` so the audio thread cannot hang in the latency handshake during `audio.join()`.
+  - `src/engine/main.cpp`: Record `dspFailed` in `route()`'s `dsp` `std::jthread` catch handler and propagate a nonzero exit status (`2`) instead of reporting success.
+  - `tests/integration/config.cpp`: Test the 1 MiB `readSettings()` limit with valid JSON padded past 1 MiB (and verify the unpadded object loads cleanly) instead of whitespace-only input.

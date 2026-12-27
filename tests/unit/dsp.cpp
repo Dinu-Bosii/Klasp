@@ -93,5 +93,12 @@ int main() {
         maxAbs = std::max(maxAbs, std::max(std::abs(s[0]), std::abs(s[1])));
     }
     if (maxAbs > ceiling + 0.0001f) return 16;
+    // After the 144-frame window and release complete, O(1) sliding minimum must recover unity gain.
+    float rec[2]{0.1f, 0.1f};
+    for (int i = 0; i < 48000; ++i) {
+        rec[0] = rec[1] = 0.1f;
+        look.apply(rec, 1);
+    }
+    if (std::abs(rec[0] - 0.1f) > 0.0001f || std::abs(rec[1] - 0.1f) > 0.0001f) return 17;
     return 0;
 }

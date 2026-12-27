@@ -26,12 +26,18 @@ int route(IMMDevice* mic, IMMDevice* cable, unsigned probe, bool effects, State&
 
     unsigned blocks = 0;
     Event work;
+    std::atomic<bool> dspFailed = false;
     auto process = [&](auto& packet, unsigned frames, auto submitted) { return chain.process(packet.data(), frames, submitted); };
     std::jthread dsp([&](std::stop_token stop) {
-        AudioPriority dspPriority;
-        std::stop_callback wakeOnStop(stop, [&] { SetEvent(work.handle); });
-        while (!stop.stop_requested()) {
-            if (!audio->processOne(process)) WaitForSingleObject(work.handle, INFINITE);
+        try {
+            AudioPriority dspPriority;
+            std::stop_callback wakeOnStop(stop, [&] { SetEvent(work.handle); });
+            while (!stop.stop_requested()) {
+                if (!audio->processOne(process)) WaitForSingleObject(work.handle, INFINITE);
+            }
+        } catch (...) {
+            dspFailed = true;
+            SetEvent(stopEvent);
         }
     });
     check(input.client->Start());
@@ -72,8 +78,8 @@ int route(IMMDevice* mic, IMMDevice* cable, unsigned probe, bool effects, State&
     std::wcout << L"Underruns: " << stats.underruns << L", dropped frames: " << stats.drops << L'\n';
     std::wcout << L"Blocks: " << blocks << L", input peak: " << stats.inputPeak
                << L", output peak: " << stats.outputPeak << L'\n';
-    bool ok = chain.report() && blocks && stats.healthy();
-    return probe && !ok ? 2 : 0;
+    bool ok = !dspFailed && chain.report() && blocks && stats.healthy();
+    return (dspFailed || (probe && !ok)) ? 2 : 0;
 }
 
 int run(int argc, wchar_t** argv) {

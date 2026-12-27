@@ -10,8 +10,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $Matches[1] } else { '0.0.0-dev' }
-          cmake --preset windows "-DVSTMIC_VERSION=$ver"
+          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $Matches[1] } else { '' }
+          cmake --preset windows "-DVSTMIC_VERSION_OVERRIDE=$ver"
       - run: cmake --build --preset release --parallel 4
       # WinUI activation requires an installed Windows App Runtime and interactive desktop.
       - run: ctest --preset release --no-tests=error -E '^ui[.]settings$'

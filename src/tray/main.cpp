@@ -137,13 +137,19 @@ class Tray {
     DeviceAlert deviceAlert;
     bool paused = false;
     bool connected = false;
+    DWORD lastIconColor = 0;
+    bool hasIconColor = false;
 
     void display(const std::wstring& text, DWORD color, bool add = false) {
         if (!add && status == text) return;
         status = text;
-        if (auto next = chainIcon(color)) {
-            if (icon.hIcon) DestroyIcon(icon.hIcon);
-            icon.hIcon = next;
+        if (add || !hasIconColor || lastIconColor != color) {
+            if (auto next = chainIcon(color)) {
+                if (icon.hIcon) DestroyIcon(icon.hIcon);
+                icon.hIcon = next;
+            }
+            lastIconColor = color;
+            hasIconColor = true;
         }
         wcsncpy_s(icon.szTip, (L"VSTMic  |  " + text).c_str(), _TRUNCATE);
         if (!Shell_NotifyIconW(add ? NIM_ADD : NIM_MODIFY, &icon) && !add)
@@ -285,7 +291,7 @@ class Tray {
                 if (recovery.due(GetTickCount64())) refresh();
                 return;
             }
-            if (!paused && !connected && ++reconcileTicks >= 5) {
+            if (!paused && !connected && ++reconcileTicks >= 30) {
                 reconcileTicks = 0;
                 refresh();
             }
@@ -354,6 +360,7 @@ class Tray {
 
     void menu() {
         auto popup = CreatePopupMenu();
+        if (!popup) return;
         auto header = L"VSTMic " VSTMIC_VERSION_WSTR L"  |  " + status;
         AppendMenuW(popup, MF_DISABLED, 0, header.c_str());
         if (child && state.active) {

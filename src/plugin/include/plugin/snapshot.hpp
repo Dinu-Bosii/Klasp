@@ -127,5 +127,6 @@ public:
     }
 
     void discard() noexcept { writable = false; }
+    bool restored() const noexcept { return hadProcessor || hadController; }
 };
 }

@@ -31,7 +31,7 @@ static void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
     editor.setRestoring(false);
     requireSuccess(component->setActive(true));
     // Some plugins defer restoring controller-linked modes until createView() runs after activation.
-    editor.warmView();
+    if (snapshot.restored()) editor.warmView();
     MSG pending{};
     while (PeekMessageW(&pending, nullptr, 0, 0, PM_REMOVE)) {
         TranslateMessage(&pending);
@@ -128,7 +128,13 @@ static void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
             SetEvent(resumed.value);
             continue;
         }
-        if (wake != WAIT_OBJECT_0 + 2) std::terminate();
+        if (wake != WAIT_OBJECT_0 + 2) {
+            activated = false;
+            ipc.block->frames = 0;
+            SetEvent(resumed.value);
+            SetEvent(ipc.request.value);
+            break;
+        }
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             TranslateMessage(&msg);

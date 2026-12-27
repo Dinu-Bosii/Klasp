@@ -36,20 +36,22 @@ struct Rack {
     void discover() {
         namespace fs = std::filesystem;
         catalog = {{L"highpass", {}}, {L"shelf", {}}, {L"compressor", {}}, {L"limiter", {}}};
+        std::vector<std::pair<std::wstring, std::wstring>> found;
         for (auto var : {L"CommonProgramFiles", L"LOCALAPPDATA"}) {
-            wchar_t base[32768]{};
-            if (!GetEnvironmentVariableW(var, base, 32768)) continue;
+            auto base = View::envVar(var);
+            if (base.empty()) continue;
             auto dir = fs::path(base) / (std::wstring_view(var) == L"LOCALAPPDATA" ? L"Programs/Common/VST3" : L"VST3");
             std::error_code ec;
             fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
             for (; !ec && it != end; it.increment(ec)) {
                 if (_wcsicmp(it->path().extension().c_str(), L".vst3")) continue;
                 it.disable_recursion_pending();
-                catalog.push_back({L"vst3", it->path().wstring()});
+                found.emplace_back(it->path().stem().wstring(), it->path().wstring());
             }
         }
-        std::sort(catalog.begin()+4, catalog.end(), [](const auto& a, const auto& b) {return title(a) < title(b);});
-
+        std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (auto& [stem, path] : found)
+            catalog.push_back({L"vst3", std::move(path)});
     }
 
     void readRows() {
@@ -405,19 +407,8 @@ struct Rack {
             list.Children().Append(hint);
         }
     }
-    static std::wstring browsePlugin() {
-        wchar_t file[32768]{};
-        OPENFILENAMEW dialog{sizeof(OPENFILENAMEW)};
-        dialog.hwndOwner = GetActiveWindow();
-        dialog.lpstrFile = file;
-        dialog.nMaxFile = 32768;
-        dialog.lpstrFilter = L"VST3 modules\0*.vst3\0\0";
-        dialog.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
-        return GetOpenFileNameW(&dialog) ? file : L"";
-    }
-
     void locate(size_t i) {
-        auto path = browsePlugin();
+        auto path = view.pickFile(L"VST3 modules\0*.vst3\0\0");
         if (path.empty()) return;
         if (_wcsicmp(std::filesystem::path(path).filename().c_str(),
                      std::filesystem::path(stages.at(i).path).filename().c_str())) {
@@ -434,13 +425,10 @@ struct Rack {
 
     void appendEffect(size_t choice, bool browse = false) {
         try {
+            if (!browse && catalog.empty()) discover();
             readRows();
-            auto item = catalog.at(choice);
-            if (browse) {
-                auto file = browsePlugin();
-                if (file.empty()) return;
-                item = {L"vst3", file};
-            }
+            auto item = browse ? Stage{L"vst3", view.pickFile(L"VST3 modules\0*.vst3\0\0")} : catalog.at(choice);
+            if (browse && item.path.empty()) return;
             if (item.kind == L"vst3") item.id = vstmic::newGuidString();
             liveIndex.push_back(vstmic::EngineClient::slots);
             stages.push_back(std::move(item));

@@ -124,6 +124,7 @@ class Effect {
     std::atomic<bool> initializing{false};
     std::atomic<bool> desiredEnabled{true};
     std::atomic<LONG> editorHwnd{0};
+    std::atomic<LONG> warningCode{0};
     std::atomic<DWORD> activeWorkerPid{0};
     const DWORD idleGraceMs;
     Handle failed{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
@@ -147,6 +148,7 @@ class Effect {
 
     void resetWorker() {
         editorHwnd.store(0);
+        warningCode.store(0);
         activeWorkerPid.store(0);
         worker.reset();
     }
@@ -222,6 +224,7 @@ class Effect {
             if (worker->wait(30000, cancel.value) && worker->processBlock(silence, 480, 2000, cancel.value)) {
                 std::wcout << path << L" ready, latency in samples: " << worker->latency() << std::endl;
                 editorHwnd.store(worker->editor());
+                warningCode.store(worker->stateWarning());
                 activeWorkerPid.store(worker->pid());
                 newWorker = true;
                 online.store(true, std::memory_order_release);
@@ -229,14 +232,14 @@ class Effect {
             }
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';
-        }
+        } catch (...) {}
         resetWorker();
         std::wcerr << L"Bypassed " << path << L'\n';
         return false;
     }
 
 public:
-    LONG stateWarning() const { return online.load(std::memory_order_acquire) ? worker->stateWarning() : 0; }
+    LONG stateWarning() const { return warningCode.load(); }
     LONG editor() const { return editorHwnd.load(); }
     DWORD workerPid() const { return activeWorkerPid.load(); }
     // Written by the DSP thread and read only after it joins.
@@ -249,45 +252,52 @@ public:
           initializing(initialEnabled), desiredEnabled(initialEnabled), idleGraceMs(graceMs),
           lastEnabled(initialEnabled) {
         manager = std::jthread([this](std::stop_token stop) {
-            unsigned failures = 0;
-            if (!desiredEnabled.load(std::memory_order_acquire)) {
-                SetEvent(initialized.value);
-                if (!waitWhileDisabled()) return;
-            }
-            while (!stop.stop_requested()) {
+            try {
+                unsigned failures = 0;
                 if (!desiredEnabled.load(std::memory_order_acquire)) {
-                    if (!waitWhileDisabled()) return;
-                    continue;
-                }
-                bool started = false;
-                if (worker && worker->alive()) {
-                    resumedWarm.store(true, std::memory_order_release);
-                    initializing.store(false);
-                    online.store(true, std::memory_order_release);
-                    started = true;
-                } else {
-                    resetWorker();
-                    initializing.store(true);
-                    started = load();
-                    initializing.store(false);
                     SetEvent(initialized.value);
+                    if (!waitWhileDisabled()) return;
                 }
-                if (started) {
-                    auto since = GetTickCount64();
-                    auto result = waitForFailure();
-                    if (result == WaitResult::cancelled) return;
-                    if (GetTickCount64() - since >= 60000) failures = 0;
-                    if (result == WaitResult::resume) continue;
-                    if (result == WaitResult::disabled) {
+                while (!stop.stop_requested()) {
+                    if (!desiredEnabled.load(std::memory_order_acquire)) {
                         if (!waitWhileDisabled()) return;
                         continue;
                     }
-                    resetWorker();
+                    bool started = false;
+                    if (worker && worker->alive()) {
+                        resumedWarm.store(true, std::memory_order_release);
+                        initializing.store(false);
+                        online.store(true, std::memory_order_release);
+                        started = true;
+                    } else {
+                        resetWorker();
+                        initializing.store(true);
+                        started = load();
+                        initializing.store(false);
+                        SetEvent(initialized.value);
+                    }
+                    if (started) {
+                        auto since = GetTickCount64();
+                        auto result = waitForFailure();
+                        if (result == WaitResult::cancelled) return;
+                        if (GetTickCount64() - since >= 60000) failures = 0;
+                        if (result == WaitResult::resume) continue;
+                        if (result == WaitResult::disabled) {
+                            if (!waitWhileDisabled()) return;
+                            continue;
+                        }
+                        resetWorker();
+                    }
+                    if (!desiredEnabled.load(std::memory_order_acquire)) continue;
+                    constexpr DWORD delays[]{0, 1000, 5000, 15000, 60000, 300000};
+                    if (!waitRetry(delays[failures])) return;
+                    if (failures + 1 < std::size(delays)) ++failures;
                 }
-                if (!desiredEnabled.load(std::memory_order_acquire)) continue;
-                constexpr DWORD delays[]{0, 1000, 5000, 15000, 60000, 300000};
-                if (!waitRetry(delays[failures])) return;
-                if (failures + 1 < std::size(delays)) ++failures;
+            } catch (...) {
+                online.store(false, std::memory_order_release);
+                resetWorker();
+                initializing.store(false);
+                SetEvent(initialized.value);
             }
         });
     }
@@ -302,6 +312,7 @@ public:
         else if (!budgetMs) ++noBudget;
         else {
             if (worker->processBlock(samples, frames, budgetMs)) {
+                warningCode.store(worker->stateWarning());
                 ++processed;
                 return true;
             }

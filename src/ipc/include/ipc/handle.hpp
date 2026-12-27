@@ -7,10 +7,10 @@ namespace vstmic {
 struct Handle {
     HANDLE value;
     explicit Handle(HANDLE h) : value(h) {
-        if (!value) throw std::runtime_error("Windows handle creation failed");
+        if (!value || value == INVALID_HANDLE_VALUE) throw std::runtime_error("Windows handle creation failed");
     }
     Handle(const Handle&) = delete;
-    ~Handle() { CloseHandle(value); }
+    ~Handle() { if (value && value != INVALID_HANDLE_VALUE) CloseHandle(value); }
 };
 
 }

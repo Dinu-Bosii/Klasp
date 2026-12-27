@@ -4,6 +4,7 @@
 namespace {
 struct Routing {
     View& view;
+    ComPtr<IMMDeviceEnumerator> enumerator;
     std::vector<Endpoint> inputs, outputs;
     explicit Routing(View& owner) : view(owner) {}
     static void populate(ComboBox box, std::vector<Endpoint>& devices, const std::wstring& chosen) {
@@ -22,8 +23,8 @@ struct Routing {
     }
 
     void devices(std::wstring source, std::wstring destination) {
-        ComPtr<IMMDeviceEnumerator> enumerator;
-        check_hresult(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator)));
+        if (!enumerator)
+            check_hresult(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator)));
         auto in = endpoints(enumerator.Get(), eCapture);
         auto out = endpoints(enumerator.Get(), eRender);
         inputs = std::move(in);

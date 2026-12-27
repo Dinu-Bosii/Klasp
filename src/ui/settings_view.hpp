@@ -237,8 +237,8 @@ struct SettingsView : View {
                 }
             }
             found = false;
-            wchar_t base[32768]{};
-            std::filesystem::path dir = GetEnvironmentVariableW(L"CommonProgramFiles", base, 32768)
+            auto base = View::envVar(L"CommonProgramFiles");
+            std::filesystem::path dir = !base.empty()
                 ? std::filesystem::path(base) / L"VST3"
                 : std::filesystem::path(L"C:\\Program Files\\Common Files\\VST3");
             return (dir / filename).wstring();
@@ -387,7 +387,6 @@ struct SettingsView : View {
         rack.onResetPlugin = [this](size_t live, const std::wstring& id) {
             resetPluginInstance(live, id);
         };
-        rack.discover();
         rack.rebuild();
         if (routingView.selected()) {
             routing = routingKey();
@@ -409,25 +408,13 @@ struct SettingsView : View {
             importItem.Text(L"Import config…");
             exportItem.Text(L"Export config…");
             importItem.Click([this](auto&&, auto&&) {
-                wchar_t file[32768]{};
-                OPENFILENAMEW dialog{sizeof(OPENFILENAMEW)};
-                dialog.hwndOwner = GetActiveWindow();
-                dialog.lpstrFile = file;
-                dialog.nMaxFile = 32768;
-                dialog.lpstrFilter = L"VSTMic config (*.vstmic.json)\0*.vstmic.json\0JSON files (*.json)\0*.json\0\0";
-                dialog.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
-                if (GetOpenFileNameW(&dialog)) importConfig(file);
+                auto file = pickFile(L"VSTMic config (*.vstmic.json)\0*.vstmic.json\0JSON files (*.json)\0*.json\0\0");
+                if (!file.empty()) importConfig(file);
             });
             exportItem.Click([this](auto&&, auto&&) {
-                wchar_t file[32768]{L"VSTMic.vstmic.json"};
-                OPENFILENAMEW dialog{sizeof(OPENFILENAMEW)};
-                dialog.hwndOwner = GetActiveWindow();
-                dialog.lpstrFile = file;
-                dialog.nMaxFile = 32768;
-                dialog.lpstrFilter = L"VSTMic config (*.vstmic.json)\0*.vstmic.json\0JSON files (*.json)\0*.json\0\0";
-                dialog.lpstrDefExt = L"json";
-                dialog.Flags = OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
-                if (GetSaveFileNameW(&dialog)) exportConfig(file);
+                auto file = pickFile(L"VSTMic config (*.vstmic.json)\0*.vstmic.json\0JSON files (*.json)\0*.json\0\0",
+                                     true, L"VSTMic.vstmic.json", L"json");
+                if (!file.empty()) exportConfig(file);
             });
             chainMenu.Items().Append(importItem);
             chainMenu.Items().Append(exportItem);
@@ -502,12 +489,12 @@ struct SettingsView : View {
                 double pluginMs = lat.pluginFrames / 48.0;
                 double estMs = 30.0 + pluginMs;
                 wchar_t latBuf[32]{};
-                swprintf_s(latBuf, L"~%.0f ms est", estMs);
+                swprintf_s(latBuf, L"~%.0f ms", estMs);
                 text = std::wstring(latBuf) + L"   /   " + cpuBuf + L"   /   " + memBuf;
                 wchar_t tipBuf[320]{};
                 const wchar_t* tag = !lat.pluginCount ? L"no VST3s" :
                                      lat.allMeasured ? L"measured" : L"includes unconfirmed";
-                swprintf_s(tipBuf,
+                _snwprintf_s(tipBuf, _TRUNCATE,
                            L"VSTMic " VSTMIC_VERSION_WSTR L" · Estimated processing latency: ~%.1f ms (30.0 ms buffer + %.1f ms plugins, %s; excludes OS/device I/O)\n"
                            L"Processes: %u (%u VST3 workers) · %s · %s private (%s working set)\n"
                            L"Click to show audio format",
@@ -516,7 +503,7 @@ struct SettingsView : View {
             } else {
                 text = std::wstring(L"Audio off   /   ") + cpuBuf + L"   /   " + memBuf;
                 wchar_t tipBuf[256]{};
-                swprintf_s(tipBuf,
+                _snwprintf_s(tipBuf, _TRUNCATE,
                            L"VSTMic " VSTMIC_VERSION_WSTR L" · Audio engine inactive\n"
                            L"Processes: %u (%u VST3 workers) · %s · %s private (%s working set)\n"
                            L"Click to show audio format",

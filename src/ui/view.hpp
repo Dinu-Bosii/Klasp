@@ -33,9 +33,35 @@ using namespace winrt::Microsoft::UI::Xaml::Controls;
 namespace {
 struct View {
     FrameworkElement root{nullptr};
+    HWND hwnd{};
     vstmic::EngineClient engine;
     bool needsCheck = true;
     template<class T> T get(const wchar_t* id) { return root.FindName(id).as<T>(); }
+
+    static std::wstring envVar(const wchar_t* name) {
+        DWORD needed = GetEnvironmentVariableW(name, nullptr, 0);
+        if (!needed) return {};
+        std::wstring value(needed, L'\0');
+        DWORD written = GetEnvironmentVariableW(name, value.data(), needed);
+        if (!written || written >= needed) return {};
+        value.resize(written);
+        return value;
+    }
+
+    std::wstring pickFile(const wchar_t* filter, bool save = false,
+                          const wchar_t* initialName = L"", const wchar_t* defExt = nullptr) const {
+        std::vector<wchar_t> file(32768, L'\0');
+        if (initialName && *initialName) wcsncpy_s(file.data(), file.size(), initialName, _TRUNCATE);
+        OPENFILENAMEW dialog{sizeof(OPENFILENAMEW)};
+        dialog.hwndOwner = hwnd ? hwnd : GetActiveWindow();
+        dialog.lpstrFile = file.data();
+        dialog.nMaxFile = DWORD(file.size());
+        dialog.lpstrFilter = filter;
+        dialog.lpstrDefExt = defExt;
+        dialog.Flags = (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST) | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
+        BOOL ok = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
+        return ok ? std::wstring(file.data()) : std::wstring{};
+    }
 
     std::wstring errorText;
     ULONGLONG errorUntil = 0;

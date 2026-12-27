@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <stdexcept>
 #include <filesystem>
 #include <vector>
 #include <fstream>
@@ -27,55 +29,6 @@ void readParams(json::JsonObject const& json, Settings& s) {
     };
     for (const auto& field : fields)
         read(field.key, s.*field.value, field.low, field.high);
-}
-
-Session parseSettings(std::string_view text) {
-    Session s;
-    try {
-        auto obj = json::JsonObject::Parse(winrt::to_hstring(text));
-        if (!obj.HasKey(L"chain")) {
-            if (obj.Size() == 0) return s;
-            // Import the original fixed setup once. New sessions use endpoint IDs and module paths.
-            Settings legacy;
-            readParams(obj, legacy);
-            s.stages = {
-                {L"highpass", {}, true, legacy},
-                {L"shelf", {}, true, legacy}, {L"compressor", {}, true, legacy}
-            };
-            return s;
-        }
-        if (obj.HasKey(L"inputGain")) s.inputGain = obj.GetNamedNumber(L"inputGain");
-        if (obj.HasKey(L"outputGain")) s.outputGain = obj.GetNamedNumber(L"outputGain");
-        for (auto db : {s.inputGain, s.outputGain})
-            if (!(db >= -60 && db <= 18)) throw std::runtime_error("Invalid gain");
-        s.input = obj.GetNamedString(L"input");
-        s.output = obj.GetNamedString(L"output");
-        for (auto value : obj.GetNamedArray(L"chain")) {
-            auto entry = value.GetObject();
-            Stage stage{std::wstring(entry.GetNamedString(L"type")), {}};
-            stage.enabled = entry.GetNamedBoolean(L"enabled", true);
-            if (stage.kind == L"vst3") {
-                stage.path = entry.GetNamedString(L"path");
-                stage.id = entry.HasKey(L"id") ? std::wstring(entry.GetNamedString(L"id")) :
-                           legacyId(stage, s.stages.size());
-                if (stage.id.empty() || stage.id.size() > 64 ||
-                    stage.id.find_first_not_of(L"0123456789abcdefABCDEF-") != std::wstring::npos ||
-                    std::any_of(s.stages.begin(), s.stages.end(), [&](auto& old){return old.id == stage.id;}))
-                    throw std::runtime_error("Invalid plugin instance ID");
-                std::filesystem::path file(stage.path);
-                if (!file.is_absolute() || _wcsicmp(file.extension().c_str(), L".vst3") ||
-                    stage.path.find(L'"') != std::wstring::npos)
-                    throw std::runtime_error("Invalid VST3 module");
-            } else if (stage.kind == L"highpass" || stage.kind == L"shelf" ||
-                       stage.kind == L"compressor" || stage.kind == L"limiter")
-                readParams(entry, stage.params);
-            else throw std::runtime_error("Unknown effect");
-            s.stages.push_back(std::move(stage));
-        }
-    } catch (const winrt::hresult_error&) {
-        throw std::runtime_error("Invalid JSON or field type in VSTMic.json");
-    }
-    return s;
 }
 
 void validateSession(const Session& s) {
@@ -106,6 +59,46 @@ void validateSession(const Session& s) {
     }
 }
 
+Session parseSettings(std::string_view text) {
+    Session s;
+    try {
+        auto obj = json::JsonObject::Parse(winrt::to_hstring(text));
+        if (!obj.HasKey(L"chain")) {
+            if (obj.Size() == 0) return s;
+            // Import the original fixed setup once. New sessions use endpoint IDs and module paths.
+            Settings legacy;
+            readParams(obj, legacy);
+            s.stages = {
+                {L"highpass", {}, true, legacy},
+                {L"shelf", {}, true, legacy}, {L"compressor", {}, true, legacy}
+            };
+            return s;
+        }
+        if (obj.HasKey(L"inputGain")) s.inputGain = obj.GetNamedNumber(L"inputGain");
+        if (obj.HasKey(L"outputGain")) s.outputGain = obj.GetNamedNumber(L"outputGain");
+        s.input = obj.GetNamedString(L"input");
+        s.output = obj.GetNamedString(L"output");
+        for (auto value : obj.GetNamedArray(L"chain")) {
+            auto entry = value.GetObject();
+            Stage stage{std::wstring(entry.GetNamedString(L"type")), {}};
+            stage.enabled = entry.GetNamedBoolean(L"enabled", true);
+            if (stage.kind == L"vst3") {
+                stage.path = entry.GetNamedString(L"path");
+                stage.id = entry.HasKey(L"id") ? std::wstring(entry.GetNamedString(L"id")) :
+                           legacyId(stage, s.stages.size());
+            } else if (stage.kind == L"highpass" || stage.kind == L"shelf" ||
+                       stage.kind == L"compressor" || stage.kind == L"limiter")
+                readParams(entry, stage.params);
+            else throw std::runtime_error("Unknown effect");
+            s.stages.push_back(std::move(stage));
+        }
+        validateSession(s);
+    } catch (const winrt::hresult_error&) {
+        throw std::runtime_error("Invalid JSON or field type in VSTMic.json");
+    }
+    return s;
+}
+
 std::string serializeSettings(const Session& s) {
     validateSession(s);
     using namespace winrt::Windows::Data::Json;
@@ -133,14 +126,28 @@ std::string serializeSettings(const Session& s) {
 }
 
 std::filesystem::path settingsPath() {
-    wchar_t exe[32768]{};
-    GetModuleFileNameW(nullptr, exe, 32768);
-    return std::filesystem::path(exe).parent_path() / L"VSTMic.json";
+    static const std::filesystem::path path = [] {
+        std::wstring exe(MAX_PATH, L'\0');
+        for (;;) {
+            DWORD len = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+            if (len == 0 || len >= 32768) throw std::runtime_error("Cannot resolve settings path");
+            if (len < exe.size()) {
+                exe.resize(len);
+                break;
+            }
+            exe.resize(std::min<size_t>(exe.size() * 2, 32768));
+        }
+        return std::filesystem::path(exe).parent_path() / L"VSTMic.json";
+    }();
+    return path;
 }
 
 Session readSettings(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
     if (!file) throw std::runtime_error("Cannot open VSTMic.json");
+    std::error_code ec;
+    auto sz = std::filesystem::file_size(path, ec);
+    if (ec || sz > 1024 * 1024) throw std::runtime_error("Invalid VSTMic.json size");
     std::string text(std::istreambuf_iterator<char>{file}, {});
     if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
     return parseSettings(text);
@@ -167,6 +174,7 @@ void saveSettings(const std::filesystem::path& path, const std::string& text) {
     const auto temp = path.wstring() + L".tmp";
     const auto backup = path.wstring() + L".bak";
     constexpr DWORD flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+    try {
     std::ofstream out(std::filesystem::path(temp), std::ios::binary | std::ios::trunc);
     out << text << '\n';
     out.close();
@@ -186,6 +194,12 @@ void saveSettings(const std::filesystem::path& path, const std::string& text) {
     }
     if (!MoveFileExW(temp.c_str(), path.c_str(), flags))
         throw std::runtime_error("Cannot replace settings");
+    } catch (...) {
+        std::error_code ec;
+        std::filesystem::remove(temp, ec);
+        std::filesystem::remove(backup + L".tmp", ec);
+        throw;
+    }
 }
 
 std::filesystem::path pluginStateDir() {

@@ -95,7 +95,8 @@ private:
     double gain = 1;
     bool lookahead;
     std::array<float, 2 * lookaheadFrames> delayLine{};
-    std::array<double, lookaheadFrames> targetWindow{};
+    std::array<float, lookaheadFrames> targetWindow{};
+    float minTarget = 1.f;
     unsigned cursor = 0;
     static double coefficient(double ms) { return std::exp(-1000 / (ms * rate)); }
 
@@ -105,13 +106,15 @@ public:
         if (lookahead && old.lookahead) {
             delayLine = old.delayLine;
             targetWindow = old.targetWindow;
+            minTarget = old.minTarget;
             cursor = old.cursor;
         }
     }
     void reset() {
         gain = 1;
         delayLine.fill(0.f);
-        targetWindow.fill(1.0);
+        targetWindow.fill(1.f);
+        minTarget = 1.f;
         cursor = 0;
     }
     unsigned latency() const { return lookahead ? lookaheadFrames : 0; }
@@ -121,7 +124,7 @@ public:
           release(coefficient(s.limiterReleaseMs)),
           attack(1.0 - std::exp(-4.0 / lookaheadFrames)),
           lookahead(s.limiterLookahead >= 0.5) {
-        targetWindow.fill(1.0);
+        targetWindow.fill(1.f);
     }
 
     void apply(float* stereo, unsigned frames) {
@@ -140,7 +143,9 @@ public:
             const float inL = stereo[i];
             const float inR = stereo[i + 1];
             const double inLevel = std::max(std::abs(double(inL)), std::abs(double(inR)));
-            targetWindow[cursor] = inLevel > ceiling ? ceiling / inLevel : 1.0;
+            const float nextTarget = inLevel > ceiling ? float(ceiling / inLevel) : 1.0f;
+            const float evicted = targetWindow[cursor];
+            targetWindow[cursor] = nextTarget;
 
             const float outL = delayLine[2 * cursor];
             const float outR = delayLine[2 * cursor + 1];
@@ -148,11 +153,15 @@ public:
             delayLine[2 * cursor + 1] = inR;
             cursor = (cursor + 1) % lookaheadFrames;
 
-            const double minTarget = *std::min_element(targetWindow.begin(), targetWindow.end());
+            if (nextTarget <= minTarget) {
+                minTarget = nextTarget;
+            } else if (evicted <= minTarget) {
+                minTarget = *std::min_element(targetWindow.begin(), targetWindow.end());
+            }
             if (minTarget < gain)
                 gain += (minTarget - gain) * attack;
             else
-                gain = std::min(minTarget, 1.0 - (1.0 - gain) * release);
+                gain = std::min<double>(minTarget, 1.0 - (1.0 - gain) * release);
 
             const double outLevel = std::max(std::abs(double(outL)), std::abs(double(outR)));
             const double applied = (outLevel * gain > ceiling && outLevel > 0) ? ceiling / outLevel : gain;
