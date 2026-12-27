@@ -17,7 +17,7 @@ static void requireSuccess(tresult result) {
     if (result != kResultOk) throw std::runtime_error("Plugin rejected processing configuration");
 }
 
-static void serve(Channel& ipc, IComponent* component, Editor& editor) {
+static void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot& snapshot) {
     FUnknownPtr<IAudioProcessor> processor(component);
     if (!processor) throw std::runtime_error("No audio processor");
     SpeakerArrangement layout = SpeakerArr::kStereo;
@@ -26,7 +26,21 @@ static void serve(Channel& ipc, IComponent* component, Editor& editor) {
     requireSuccess(component->activateBus(kAudio, kOutput, 0, true));
     ProcessSetup setup{kRealtime, kSample32, Block::limit, 48000};
     requireSuccess(processor->setupProcessing(setup));
+    editor.setRestoring(true);
+    if (!snapshot.restore()) std::cerr << "Plugin rejected saved settings. Original snapshot preserved.\n";
+    editor.setRestoring(false);
     requireSuccess(component->setActive(true));
+    // Some plugins defer restoring controller-linked modes until createView() runs after activation.
+    editor.warmView();
+    MSG pending{};
+    while (PeekMessageW(&pending, nullptr, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&pending);
+        DispatchMessageW(&pending);
+    }
+    if (editor.takeLatencyChange()) {
+        requireSuccess(component->setActive(false));
+        requireSuccess(component->setActive(true));
+    }
     // Activation and latency queries belong to the controller thread.
     InterlockedExchange(&ipc.block->latency, LONG(processor->getLatencySamples()));
     Handle requestChange(CreateEventW(nullptr, FALSE, FALSE, nullptr));
@@ -140,11 +154,10 @@ static void run(Channel& channel, const wchar_t* path, const wchar_t* id) {
         if (!provider.initialize()) throw std::runtime_error("Plugin initialization failed");
         Snapshot snapshot(id, provider.getComponentPtr().get(), provider.getControllerPtr().get(),
                           &channel.block->stateWarning);
-        if (!snapshot.restore()) std::cerr << "Plugin rejected saved settings. Original snapshot preserved.\n";
         auto editor = owned(new Editor(provider.getControllerPtr().get(),
                                        std::filesystem::path(path).stem().wstring() + L"  |  VSTMic", snapshot,
                                        &channel.block->editorBusy, &channel.block->editorActivity));
-        serve(channel, provider.getComponentPtr().get(), *editor);
+        serve(channel, provider.getComponentPtr().get(), *editor, snapshot);
         return;
     }
     throw std::runtime_error("No VST3 effect found");

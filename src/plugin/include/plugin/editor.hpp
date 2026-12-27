@@ -16,6 +16,7 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
     volatile LONG* busy;
     volatile LONG* activity;
     bool edited = false;
+    bool restoring = false;
     std::atomic<bool> latencyChanged{false};
     IEditController* controller;
     IPtr<IPlugView> view;
@@ -75,23 +76,24 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
         view->setFrame(nullptr);
         view = nullptr;
     }
-    void open() {
+    bool attachView() {
         BusyGuard guard(busy, activity);
-        if (!view) {
-            view = owned(controller->createView(ViewType::kEditor));
-            if (view) {
-                ViewRect r{};
-                view->setFrame(this);
-                if (view->getSize(&r) == kResultOk) size(r);
-                if (view->attached(hwnd, kPlatformTypeHWND) != kResultOk) {
-                    view->setFrame(nullptr);
-                    view = nullptr;
-                } else if (view->getSize(&r) == kResultOk) size(r);
-            }
-            if (!view) {
-                MessageBoxW(hwnd, L"This plugin has no compatible Windows editor.", L"VSTMic", MB_ICONINFORMATION);
-                return;
-            }
+        view = owned(controller->createView(ViewType::kEditor));
+        if (view) {
+            ViewRect r{};
+            view->setFrame(this);
+            if (view->getSize(&r) == kResultOk) size(r);
+            if (view->attached(hwnd, kPlatformTypeHWND) != kResultOk) {
+                view->setFrame(nullptr);
+                view = nullptr;
+            } else if (view->getSize(&r) == kResultOk) size(r);
+        }
+        return view != nullptr;
+    }
+    void open() {
+        if (!view && !attachView()) {
+            MessageBoxW(hwnd, L"This plugin has no compatible Windows editor.", L"VSTMic", MB_ICONINFORMATION);
+            return;
         }
         ShowWindow(hwnd, SW_RESTORE);
         SetForegroundWindow(hwnd);
@@ -115,6 +117,15 @@ public:
         ctrl->setComponentHandler(this);
     }
     LONG handle() const { return HandleToLong(hwnd); }
+    void setRestoring(bool active) { restoring = active; }
+    void warmView() {
+        if (!controller || view) return;
+        const bool wasRestoring = restoring;
+        restoring = true;
+        auto probe = owned(controller->createView(ViewType::kEditor));
+        probe = nullptr;
+        restoring = wasRestoring;
+    }
     void shutdown() {
         if (edited) snapshot.save();
         detach();
@@ -130,8 +141,10 @@ public:
     tresult PLUGIN_API performEdit(ParamID id, ParamValue value) override {
         changes.addChange(id, value, 0);
         parameterChanged.store(true);
-        edited = true;
-        if (hwnd) SetTimer(hwnd, 1, 500, nullptr);
+        if (!restoring) {
+            edited = true;
+            if (hwnd) SetTimer(hwnd, 1, 500, nullptr);
+        }
         return kResultOk;
     }
     tresult PLUGIN_API endEdit(ParamID) override { return kResultOk; }

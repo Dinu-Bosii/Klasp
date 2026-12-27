@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(VSTMic VERSION 0.3.3 LANGUAGES CXX RC)
+project(VSTMic VERSION 0.3.4 LANGUAGES CXX RC)
 set(VSTMIC_VERSION "${PROJECT_VERSION}" CACHE STRING "VSTMic version string")
 if(VSTMIC_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)")
     set(VSTMIC_VERSION_MAJOR "${CMAKE_MATCH_1}")
