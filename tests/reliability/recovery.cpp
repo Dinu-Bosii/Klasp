@@ -5,14 +5,17 @@
 using namespace vstmic;
 
 // Simulate a worker which warms up normally and fails on a sentinel sample.
-int simulate(const wchar_t* name) {
+int simulate(const wchar_t* name, HANDLE stopped = nullptr) {
     Channel ipc(name, false);
     bool echo = false, delayed = false;
     float previous[240]{};
     SetEvent(ipc.ready.value);
     while (WaitForSingleObject(ipc.request.value, 5000) == WAIT_OBJECT_0) {
         auto& b = *ipc.block;
-        if (!b.frames) return 0;
+        if (!b.frames) {
+            if (stopped) SetEvent(stopped);
+            return 0;
+        }
         if (b.input[0] == -7) delayed = true;
         if (b.input[0] == -6) { delayed = false; echo = true; b.parameterRevision.increment(); }
         if (delayed && b.frames == 480) {
@@ -288,6 +291,15 @@ int wmain(int argc, wchar_t** argv) {
     if (argc == 3 && std::wstring_view(argv[1]) == L"--measure") return measure(argv[2]);
     if (argc == 3) {
         if (std::wstring_view(argv[2]) == L"slow") Sleep(5000);
+        if (std::wstring_view(argv[2]).starts_with(L"Local\\VSTMic.Test.Worker.")) {
+            std::wstring name = argv[2];
+            Handle entered(OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str()));
+            Handle release(OpenEventW(SYNCHRONIZE, FALSE, (name + L".release").c_str()));
+            Handle stopped(OpenEventW(EVENT_MODIFY_STATE, FALSE, (name + L".stopped").c_str()));
+            SetEvent(entered.value);
+            if (WaitForSingleObject(release.value, 3000) != WAIT_OBJECT_0) return 76;
+            return simulate(argv[1], stopped.value);
+        }
         return simulate(argv[1]);
     }
     if (auto result = checkDelay()) return result;
@@ -297,6 +309,29 @@ int wmain(int argc, wchar_t** argv) {
     if (auto result = checkRouting()) return result;
     if (auto result = checkContinuity()) return result;
     if (auto result = checkHybridStandby()) return result;
+    {
+        auto name = L"Local\\VSTMic.Test.Worker." + newGuidString();
+        Handle entered(CreateEventW(nullptr, FALSE, FALSE, name.c_str()));
+        Handle release(CreateEventW(nullptr, TRUE, FALSE, (name + L".release").c_str()));
+        Handle stopped(CreateEventW(nullptr, FALSE, FALSE, (name + L".stopped").c_str()));
+        {
+            Effect loading(name, L"recovery_test.exe", {}, true, 150);
+            if (WaitForSingleObject(entered.value, 2000) != WAIT_OBJECT_0) return 75;
+            float packet[960]{};
+            loading.process(packet, 480, 10, false);
+            SetEvent(release.value);
+            // No subsequent audio packet can repair a missed disable.
+            if (WaitForSingleObject(stopped.value, 2000) != WAIT_OBJECT_0) return 76;
+        }
+        {
+            Effect pending(name, L"recovery_test.exe");
+            if (!pending.waitUntilLoaded()) return 77;
+            float late[]{-3.f, 0.f};
+            if (pending.apply(late, 1, 1) || !pending.pendingReply) return 78;
+        }
+        // The worker must receive a final flush even after the last packet timed out.
+        if (WaitForSingleObject(stopped.value, 0) != WAIT_OBJECT_0) return 79;
+    }
     auto before = GetTickCount64();
     {
         Effect slow(L"slow", L"recovery_test.exe");

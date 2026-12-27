@@ -106,10 +106,14 @@ public:
     unsigned revision() const { return unsigned(LONG(ipc.block->latencyRevision)); }
 
     ~Worker() {
-        if (!pendingSince && !hung) {
+        // Only the manager tears down. Drain a late reply before reusing the
+        // shared block for the final edit flush, within the original timeout.
+        auto start = GetTickCount64();
+        if (!hung && (!pendingSince || wait(100))) {
             ipc.block->frames = 0;
             SetEvent(ipc.request.value);
-            WaitForSingleObject(process, 500);
+            auto elapsed = GetTickCount64() - start;
+            if (elapsed < 500) WaitForSingleObject(process, DWORD(500 - elapsed));
         }
         CloseHandle(process);
     }
@@ -120,14 +124,21 @@ public:
 class Effect {
     std::wstring path, executable, instance;
     std::unique_ptr<Worker> worker;
-    std::atomic<bool> online{false};
-    std::atomic<bool> initializing{false};
-    std::atomic<bool> desiredEnabled{true};
+    enum class Run { disabled, starting, offline, online };
+    std::atomic<Run> run;
+
+    // Loading or resuming must never overwrite a concurrent disable.
+    void finishStart(bool ready) {
+        Run expected = Run::starting;
+        run.compare_exchange_strong(expected, ready ? Run::online : Run::offline);
+    }
+    bool enabled() const { return run.load() != Run::disabled; }
+    bool online() const { return run.load() == Run::online; }
     std::atomic<LONG> editorHwnd{0};
     std::atomic<LONG> warningCode{0};
     std::atomic<DWORD> activeWorkerPid{0};
     const DWORD idleGraceMs;
-    Handle failed{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
+    std::atomic<bool> failed{false};
     Handle cancel{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     Handle initialized{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     Handle observation{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
@@ -161,7 +172,7 @@ class Effect {
             for (;;) {
                 auto result = WaitForMultipleObjects(2, events, FALSE, pollMs);
                 if (result == WAIT_OBJECT_0) return false;
-                if (desiredEnabled.load(std::memory_order_acquire)) return true;
+                if (enabled()) return true;
                 if (!worker->alive()) {
                     resetWorker();
                     break;
@@ -179,32 +190,33 @@ class Effect {
         for (;;) {
             auto result = WaitForMultipleObjects(2, events, FALSE, INFINITE);
             if (result == WAIT_OBJECT_0) return false;
-            if (desiredEnabled.load(std::memory_order_acquire)) return true;
+            if (enabled()) return true;
         }
     }
 
     enum class WaitResult { cancelled, failed, disabled, resume };
     WaitResult waitForFailure() {
-        HANDLE events[]{cancel.value, failed.value, observation.value, stateChanged.value};
+        HANDLE events[]{cancel.value, observation.value, stateChanged.value};
         for (;;) {
-            auto result = WaitForMultipleObjects(4, events, FALSE, INFINITE);
-            if (result == WAIT_OBJECT_0 + 1) return WaitResult::failed;
-            if (result == WAIT_OBJECT_0 + 2) {
+            auto result = WaitForMultipleObjects(3, events, FALSE, INFINITE);
+            if (result == WAIT_OBJECT_0 + 1) {
                 measured = probe->measure();
                 measuring.store(false);
                 continue;
             }
-            if (result == WAIT_OBJECT_0 + 3) {
-                if (!online.load(std::memory_order_acquire))
-                    return desiredEnabled.load(std::memory_order_acquire) ? WaitResult::resume : WaitResult::disabled;
-                continue;
+            if (result == WAIT_OBJECT_0 + 2) {
+                auto state = run.load();
+                if (state == Run::online) continue;
+                // A toggle can coalesce with a failure. Never resume that worker.
+                if (failed.exchange(false)) return WaitResult::failed;
+                return state == Run::disabled ? WaitResult::disabled : WaitResult::resume;
             }
             return WaitResult::cancelled;
         }
     }
 
     bool waitRetry(DWORD delayMs) {
-        if (!desiredEnabled.load(std::memory_order_acquire)) return true;
+        if (!enabled()) return true;
         HANDLE events[]{cancel.value, stateChanged.value};
         auto start = GetTickCount64();
         for (;;) {
@@ -212,7 +224,7 @@ class Effect {
             if (elapsed >= delayMs) return true;
             auto result = WaitForMultipleObjects(2, events, FALSE, DWORD(delayMs - elapsed));
             if (result == WAIT_OBJECT_0) return false;
-            if (result == WAIT_OBJECT_0 + 1 && !desiredEnabled.load(std::memory_order_acquire))
+            if (result == WAIT_OBJECT_0 + 1 && !enabled())
                 return true;
         }
     }
@@ -227,7 +239,6 @@ class Effect {
                 warningCode.store(worker->stateWarning());
                 activeWorkerPid.store(worker->pid());
                 newWorker = true;
-                online.store(true, std::memory_order_release);
                 return true;
             }
         } catch (const std::exception& e) {
@@ -249,33 +260,31 @@ public:
     explicit Effect(std::wstring file, std::wstring binary = L"VSTMic.Plugin.exe",
                     std::wstring id = {}, bool initialEnabled = true, DWORD graceMs = 20000)
         : path(std::move(file)), executable(std::move(binary)), instance(std::move(id)),
-          initializing(initialEnabled), desiredEnabled(initialEnabled), idleGraceMs(graceMs),
+          run(initialEnabled ? Run::starting : Run::disabled), idleGraceMs(graceMs),
           lastEnabled(initialEnabled) {
         manager = std::jthread([this](std::stop_token stop) {
             try {
                 unsigned failures = 0;
-                if (!desiredEnabled.load(std::memory_order_acquire)) {
+                if (!enabled()) {
                     SetEvent(initialized.value);
                     if (!waitWhileDisabled()) return;
                 }
                 while (!stop.stop_requested()) {
-                    if (!desiredEnabled.load(std::memory_order_acquire)) {
+                    if (!enabled()) {
                         if (!waitWhileDisabled()) return;
                         continue;
                     }
-                    bool started = false;
-                    if (worker && worker->alive()) {
-                        resumedWarm.store(true, std::memory_order_release);
-                        initializing.store(false);
-                        online.store(true, std::memory_order_release);
-                        started = true;
-                    } else {
+                    Run expected = Run::offline;
+                    run.compare_exchange_strong(expected, Run::starting);
+                    if (!enabled()) continue;
+                    bool started = worker && worker->alive();
+                    if (started) resumedWarm.store(true, std::memory_order_release);
+                    else {
                         resetWorker();
-                        initializing.store(true);
                         started = load();
-                        initializing.store(false);
-                        SetEvent(initialized.value);
                     }
+                    finishStart(started);
+                    SetEvent(initialized.value);
                     if (started) {
                         auto since = GetTickCount64();
                         auto result = waitForFailure();
@@ -288,15 +297,14 @@ public:
                         }
                         resetWorker();
                     }
-                    if (!desiredEnabled.load(std::memory_order_acquire)) continue;
+                    if (!enabled()) continue;
                     constexpr DWORD delays[]{0, 1000, 5000, 15000, 60000, 300000};
                     if (!waitRetry(delays[failures])) return;
                     if (failures + 1 < std::size(delays)) ++failures;
                 }
             } catch (...) {
-                online.store(false, std::memory_order_release);
+                run.store(Run::offline);
                 resetWorker();
-                initializing.store(false);
                 SetEvent(initialized.value);
             }
         });
@@ -304,11 +312,11 @@ public:
 
     // Only probes and offline tests wait for initialization.
     bool waitUntilLoaded() const {
-        return WaitForSingleObject(initialized.value, 33000) == WAIT_OBJECT_0 && online;
+        return WaitForSingleObject(initialized.value, 33000) == WAIT_OBJECT_0 && online();
     }
 
     bool apply(float* samples, unsigned frames, DWORD budgetMs = 10) {
-        if (!online) ++offline;
+        if (!online()) ++offline;
         else if (!budgetMs) ++noBudget;
         else {
             if (worker->processBlock(samples, frames, budgetMs)) {
@@ -319,8 +327,9 @@ public:
             if (worker->pending()) ++pendingReply;
             else {
                 ++failedWorker;
-                online = false;
-                SetEvent(failed.value);
+                failed.store(true);
+                run.store(Run::offline);
+                SetEvent(stateChanged.value);
             }
         }
         ++bypassed;
@@ -329,17 +338,14 @@ public:
 
     unsigned latency() const { return lastEnabled ? delay : 0; }
     bool hasMeasurement() const { return calibrated; }
-    bool loading() const { return initializing.load(); }
+    bool loading() const { return run.load() == Run::starting; }
 
     bool process(float* samples, unsigned frames, DWORD budgetMs, bool enabled = true) {
         if (!frames || frames > Block::limit) return false;
         std::copy_n(samples, 2*frames, dry.data());
         if (!enabled) {
-            desiredEnabled.store(false, std::memory_order_release);
-            if (online.load(std::memory_order_acquire)) {
-                online.store(false, std::memory_order_release);
-                SetEvent(stateChanged.value);
-            } else if (lastEnabled) {
+            if (lastEnabled) {
+                run.store(Run::disabled);
                 SetEvent(stateChanged.value);
             }
             lastEnabled = false;
@@ -349,10 +355,10 @@ public:
         }
         if (!lastEnabled) {
             lastEnabled = true;
-            desiredEnabled.store(true, std::memory_order_release);
+            run.store(Run::starting);
             SetEvent(stateChanged.value);
         }
-        if (online.load(std::memory_order_acquire) && resumedWarm.exchange(false, std::memory_order_acquire)) {
+        if (online() && resumedWarm.exchange(false, std::memory_order_acquire)) {
             alignment->refill();
         }
         bool success = apply(samples, frames, budgetMs);
