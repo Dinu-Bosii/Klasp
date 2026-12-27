@@ -1,4 +1,5 @@
 #pragma once
+#include "ipc/winutil.hpp"
 #include <windows.h>
 #include <shellapi.h>
 #include <string>
@@ -35,19 +36,22 @@ inline void showNotification(const NOTIFYICONDATAW& baseIcon, const wchar_t* tit
 }
 
 inline std::wstring startupCommand() {
-    wchar_t path[260]{};
-    auto length = GetModuleFileNameW(nullptr, path, 260);
-    if (!length || length >= 260) return {};
-    auto command = L"\"" + std::wstring(path) + L"\" --background";
-    return command.size() < 260 ? command : std::wstring{};
+    auto path = executablePath();
+    return path.empty() ? std::wstring{} : L"\"" + path + L"\" --background";
 }
 
 inline LONG readStartup(std::wstring& value) {
-    wchar_t data[261]{};
-    DWORD bytes = sizeof(data);
+    DWORD bytes = 0;
     auto result = RegGetValueW(HKEY_CURRENT_USER, runKey, L"VSTMic", RRF_RT_REG_SZ,
-                               nullptr, data, &bytes);
-    if (result == ERROR_SUCCESS) value = data;
+                               nullptr, nullptr, &bytes);
+    if (result != ERROR_SUCCESS || bytes < sizeof(wchar_t)) return result;
+    std::wstring data(bytes / sizeof(wchar_t), L'\0');
+    result = RegGetValueW(HKEY_CURRENT_USER, runKey, L"VSTMic", RRF_RT_REG_SZ,
+                          nullptr, data.data(), &bytes);
+    if (result == ERROR_SUCCESS) {
+        while (!data.empty() && data.back() == L'\0') data.pop_back();
+        value = std::move(data);
+    }
     return result;
 }
 }

@@ -443,7 +443,7 @@ struct SettingsView : View {
         wchar_t text[32]{};
         auto control = get<Slider>(slider);
         auto value = get<TextBlock>(label);
-        swprintf_s(text, L"%+.1f dB", gainDb(control.Value()));
+        _snwprintf_s(text, _TRUNCATE, L"%+.1f dB", gainDb(control.Value()));
         value.Text(text);
         double fraction = (control.Value() - control.Minimum()) / (control.Maximum() - control.Minimum());
         double left = 10 + fraction * (control.ActualWidth() - 20) - value.Width() / 2;
@@ -477,19 +477,19 @@ struct SettingsView : View {
             }
             const auto& snap = lastMetricsSnap;
             wchar_t cpuBuf[32]{};
-            if (snap.hasCpu) swprintf_s(cpuBuf, L"%.1f%% CPU", snap.cpuPercent);
+            if (snap.hasCpu) _snwprintf_s(cpuBuf, _TRUNCATE, L"%.1f%% CPU", snap.cpuPercent);
             else wcscpy_s(cpuBuf, L"--% CPU");
             wchar_t memBuf[32]{};
-            swprintf_s(memBuf, L"%.0f MB", snap.privateMiB);
+            _snwprintf_s(memBuf, _TRUNCATE, L"%.0f MB", snap.privateMiB);
             wchar_t wsBuf[32]{};
-            swprintf_s(wsBuf, L"%.0f MB", snap.workingSetMiB);
+            _snwprintf_s(wsBuf, _TRUNCATE, L"%.0f MB", snap.workingSetMiB);
 
             if (engine.active()) {
                 auto lat = engine.latencyInfo();
                 double pluginMs = lat.pluginFrames / 48.0;
                 double estMs = 30.0 + pluginMs;
                 wchar_t latBuf[32]{};
-                swprintf_s(latBuf, L"~%.0f ms", estMs);
+                _snwprintf_s(latBuf, _TRUNCATE, L"~%.0f ms", estMs);
                 text = std::wstring(latBuf) + L"   /   " + cpuBuf + L"   /   " + memBuf;
                 wchar_t tipBuf[320]{};
                 const wchar_t* tag = !lat.pluginCount ? L"no VST3s" :
