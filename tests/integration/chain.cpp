@@ -58,6 +58,10 @@ int main(int argc, char** argv) {
         for (auto sample : samples) if (sample != 0) return 20;
     }
     if (state.stage[1].db != -6) return 17;
+    for (const auto& b : builtinKinds) {
+        auto proc = createProcessor(Stage{std::wstring(b.kind), {}});
+        if (std::holds_alternative<std::unique_ptr<Effect>>(proc)) return 31;
+    }
     chain.process(samples.data(), 480);
     if (samples[1] != 0 || state.stage[1].db != -96) return 12;
     // Change the compressor in place. A partial write must leave gain unchanged.

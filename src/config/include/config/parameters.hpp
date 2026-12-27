@@ -1,4 +1,5 @@
 #pragma once
+#include <iterator>
 #include <string_view>
 
 namespace vstmic {
@@ -15,6 +16,27 @@ struct Settings {
     double limiterReleaseMs = 60;
     double limiterLookahead = 0;
 };
+
+struct BuiltinKind {
+    std::wstring_view kind;
+    const wchar_t* title;
+};
+inline constexpr BuiltinKind builtinKinds[]{
+    {L"highpass", L"High-pass filter"},
+    {L"shelf", L"High shelf"},
+    {L"compressor", L"Compressor"},
+    {L"limiter", L"Limiter"},
+};
+inline constexpr bool isBuiltinKind(std::wstring_view kind) {
+    for (const auto& b : builtinKinds)
+        if (b.kind == kind) return true;
+    return false;
+}
+inline constexpr const wchar_t* builtinTitle(std::wstring_view kind) {
+    for (const auto& b : builtinKinds)
+        if (b.kind == kind) return b.title;
+    return nullptr;
+}
 
 struct Field {
     std::wstring_view kind;
@@ -37,4 +59,18 @@ inline constexpr Field fields[]{
     {L"limiter", L"limiterReleaseMs", L"Release (ms)", 5, 1000, 5, &Settings::limiterReleaseMs},
     {L"limiter", L"limiterLookahead", L"Smooth lookahead (3 ms)", 0, 1, 1, &Settings::limiterLookahead, true},
 };
+
+static_assert([] {
+    for (size_t i = 0; i < std::size(builtinKinds); ++i) {
+        for (size_t j = i + 1; j < std::size(builtinKinds); ++j)
+            if (builtinKinds[i].kind == builtinKinds[j].kind) return false;
+        bool hasField = false;
+        for (const auto& f : fields)
+            if (f.kind == builtinKinds[i].kind) hasField = true;
+        if (!hasField) return false;
+    }
+    for (const auto& f : fields)
+        if (!isBuiltinKind(f.kind)) return false;
+    return true;
+}(), "builtinKinds and fields must stay in sync with no duplicates");
 }

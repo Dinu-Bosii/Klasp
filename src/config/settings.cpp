@@ -47,8 +47,7 @@ void validateSession(const Session& s) {
             if (!file.is_absolute() || _wcsicmp(file.extension().c_str(), L".vst3") ||
                 stage.path.find(L'"') != std::wstring::npos)
                 throw std::runtime_error("Invalid VST3 module");
-        } else if (stage.kind == L"highpass" || stage.kind == L"shelf" ||
-                   stage.kind == L"compressor" || stage.kind == L"limiter") {
+        } else if (isBuiltinKind(stage.kind)) {
             for (const auto& field : fields) {
                 if (field.kind != stage.kind) continue;
                 double v = stage.params.*field.value;
@@ -86,8 +85,7 @@ Session parseSettings(std::string_view text) {
                 stage.path = entry.GetNamedString(L"path");
                 stage.id = entry.HasKey(L"id") ? std::wstring(entry.GetNamedString(L"id")) :
                            legacyId(stage, s.stages.size());
-            } else if (stage.kind == L"highpass" || stage.kind == L"shelf" ||
-                       stage.kind == L"compressor" || stage.kind == L"limiter")
+            } else if (isBuiltinKind(stage.kind))
                 readParams(entry, stage.params);
             else throw std::runtime_error("Unknown effect");
             s.stages.push_back(std::move(stage));
@@ -350,8 +348,7 @@ Preset parsePreset(std::string_view text) {
                     item.state = decodeBase64(encoded);
                     validateSnapshot(item.state);
                 }
-            } else if (item.stage.kind == L"highpass" || item.stage.kind == L"shelf" ||
-                       item.stage.kind == L"compressor" || item.stage.kind == L"limiter")
+            } else if (isBuiltinKind(item.stage.kind))
                 readParams(entry, item.stage.params);
             else throw std::runtime_error("Unknown effect");
             preset.stages.push_back(std::move(item));

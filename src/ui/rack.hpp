@@ -26,16 +26,14 @@ struct Rack {
     std::vector<std::vector<std::pair<NumberBox, const vstmic::Field*>>> controls;
     std::vector<std::vector<std::pair<CheckBox, const vstmic::Field*>>> toggles;
     static std::wstring title(Stage const& s) {
-        if (s.kind == L"highpass") return L"High-pass filter";
-        if (s.kind == L"shelf") return L"High shelf";
-        if (s.kind == L"compressor") return L"Compressor";
-        if (s.kind == L"limiter") return L"Limiter";
+        if (auto* name = vstmic::builtinTitle(s.kind)) return name;
         return std::filesystem::path(s.path).stem().wstring();
     }
 
     void discover() {
         namespace fs = std::filesystem;
-        catalog = {{L"highpass", {}}, {L"shelf", {}}, {L"compressor", {}}, {L"limiter", {}}};
+        catalog.clear();
+        for (const auto& b : vstmic::builtinKinds) catalog.push_back({std::wstring(b.kind), {}});
         std::vector<std::pair<std::wstring, std::wstring>> found;
         for (auto var : {L"CommonProgramFiles", L"LOCALAPPDATA"}) {
             auto base = View::envVar(var);
