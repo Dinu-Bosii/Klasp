@@ -10,6 +10,7 @@ namespace {
 struct SettingsView : View {
     using Gain = vstmic::EngineClient::Gain;
     std::optional<StageMeter> inputMeter, outputMeter;
+    std::optional<TextBlock> footerTip;
     Rack rack{*this};
     Routing routingView{*this};
     void (*restartAudio)();
@@ -31,7 +32,7 @@ struct SettingsView : View {
     std::string savedText;
     bool recovering = false, usingDefaults = false, importing = false;
     bool lastMuted = false, lastBypassed = false, controlsSynced = false;
-    bool showMetrics = false, lastFooterActive = false;
+    bool showMetrics = false, lastFooterActive = false, footerHovered = false;
     ULONGLONG lastMetricsAt = 0;
     ProcessMetrics metrics;
     ProcessMetrics::Snapshot lastMetricsSnap{};
@@ -437,7 +438,15 @@ struct SettingsView : View {
         get<ToggleButton>(L"Mute").Click([this](auto&&, auto&&) { engine.toggleMute(); });
         get<ToggleButton>(L"Bypass").Click([this](auto&&, auto&&) { engine.toggleBypass(); });
         showMetrics = !engine.preview() && ProcessMetrics::loadPreference();
-        get<Button>(L"FooterToggle").Click([this](auto&&, auto&&) {
+        footerTip.emplace();
+        auto footerButton = get<Button>(L"FooterToggle");
+        ToolTipService::SetToolTip(footerButton, *footerTip);
+        footerButton.PointerEntered([this](auto&&, auto&&) { footerHovered = true; });
+        footerButton.PointerExited([this](auto&&, auto&&) {
+            footerHovered = false;
+            updateFooter(true);
+        });
+        footerButton.Click([this](auto&&, auto&&) {
             toggleFooterMode();
         });
         updateFooter(true);
@@ -470,6 +479,7 @@ struct SettingsView : View {
             text = L"WASAPI   /   48 kHz   /   Stereo";
             tip = L"VSTMic " VSTMIC_VERSION_WSTR L" · WASAPI shared mode · 48 kHz · Stereo\nClick to show live latency, CPU, and memory";
         } else {
+            if (!force && footerHovered) return;
             const bool activeNow = engine.active();
             const bool sampleDue = force || !lastMetricsAt || now - lastMetricsAt >= 1500;
             if (!sampleDue && activeNow == lastFooterActive) return;
@@ -520,7 +530,7 @@ struct SettingsView : View {
         }
         if (lastFooterTip != tip) {
             lastFooterTip = tip;
-            ToolTipService::SetToolTip(get<Button>(L"FooterToggle"), box_value(hstring(tip)));
+            if (footerTip) footerTip->Text(tip);
         }
     }
 
