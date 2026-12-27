@@ -1,4 +1,5 @@
 #include "ipc/client.hpp"
+#include <thread>
 #include <string>
 #include <string_view>
 
@@ -48,6 +49,26 @@ int main() {
     state.stage[last].fault = 2;
     level = client.level(last);
     if (level.db != -14 || level.fault || !level.loading || !level.editor) return 7;
+    state.engineGeneration = 3;
+    state.stage[last].initialize(4, true);
+    if (client.setStageEnabled(last, false, 3) || !state.stage[last].enabled()) return 10;
+    state.engineGeneration = 4;
+    if (!client.setStageEnabled(last, false, 4) || state.stage[last].enabled()) return 11;
+
+    auto& plugin = state.plugins[last];
+    plugin.publishLatency(0, false);
+    std::jthread writer([&](std::stop_token stop) {
+        while (!stop.stop_requested()) {
+            plugin.publishLatency(1024, true);
+            plugin.publishLatency(0, false);
+        }
+    });
+    for (int i = 0; i < 10000; ++i) {
+        auto latency = client.latencyInfo();
+        if (latency.pluginCount != 1 || latency.pluginFrames != (latency.allMeasured ? 1024u : 0u)) return 12;
+    }
+    writer.request_stop();
+    writer.join();
     state.test = 1;
     client.setGain(Gain::output, 7);
     if (client.outputDb() != -96 || state.outputGain != 12 || client.gain(Gain::output, 4) != 4) return 8;

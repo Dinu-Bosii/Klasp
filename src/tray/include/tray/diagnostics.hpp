@@ -23,11 +23,12 @@ struct Diagnostics {
         };
         for (size_t i = 0; i < State::slots; ++i) {
             const auto& p = state.plugins[i];
-            if (!p.present) continue;
+            auto delay = p.readLatency();
+            if (!delay.present) continue;
             plugins.push_back({L"Stage " + std::to_wstring(i + 1) +
                 (state.stage[i].fault ? L" (bypassed)" : L"") +
-                L"    " + number(p.delay) + L" frames" +
-                (p.measured ? L" measured" : L" unconfirmed"),
+                L"    " + number(LONG(delay.frames)) + L" frames" +
+                (delay.measured ? L" measured" : L" unconfirmed"),
                 L"Processed blocks    " + number(p.processed),
                 L"Offline    " + number(p.offline),
                 L"No DSP budget    " + number(p.noBudget),

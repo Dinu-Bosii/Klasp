@@ -47,7 +47,7 @@ public:
     }
     bool setStageEnabled(size_t index, bool enabled, LONG engine) {
         if (index >= slots || !active() || state().test || generation() != engine) return false;
-        state().stage[index].enabled = enabled ? 1 : 0;
+        if (!state().stage[index].setEnabled(engine, enabled)) return false;
         return generation() == engine && active();
     }
 
@@ -61,10 +61,10 @@ public:
         if (!active()) return info;
         LONG gen = generation();
         for (size_t i = 0; i < slots; ++i) {
-            const auto& p = state().plugins[i];
+            auto p = state().plugins[i].readLatency();
             if (!p.present) continue;
             ++info.pluginCount;
-            info.pluginFrames += unsigned(std::max<LONG>(0, LONG(p.delay)));
+            info.pluginFrames += p.frames;
             if (!p.measured) info.allMeasured = false;
         }
         return (active() && generation() == gen) ? info : Latency{};

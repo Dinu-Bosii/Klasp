@@ -95,13 +95,13 @@ class SignalChain {
 
 public:
     SignalChain(State& shared, const Session& settings, bool enabled) : state(shared), generation(shared.engineGeneration) {
-        for (auto& slot : state.stage) { slot.db = -96; slot.editor = 0; slot.fault = 0; slot.enabled = 0; }
+        for (auto& slot : state.stage) { slot.db = -96; slot.editor = 0; slot.fault = 0; slot.initialize(generation, false); }
         if (!enabled) return;
         nodes.reserve(settings.stages.size());
         for (size_t i = 0; i < settings.stages.size(); ++i) {
             const auto& stage = settings.stages[i];
             if (i < State::slots) {
-                state.stage[i].enabled = stage.enabled ? 1 : 0;
+                state.stage[i].initialize(generation, stage.enabled);
                 if (stage.enabled && stage.kind == L"vst3") state.stage[i].fault = 2;
             }
             nodes.push_back({createProcessor(stage), i < State::slots ? &state.stage[i] : nullptr,
@@ -130,7 +130,7 @@ public:
         meterFrames += frames;
         const bool publish = meterFrames >= PeakMeter::interval;
         for (auto& node : nodes) {
-            const bool stageEnabled = node.slot ? (LONG(node.slot->enabled) != 0) : node.enabled;
+            const bool stageEnabled = node.slot ? node.slot->enabled() : node.enabled;
             if (auto* filter = std::get_if<Biquad>(&node.processor)) {
                 processBuiltin(node, *filter, samples, frames, stageEnabled, publish);
             } else if (auto* comp = std::get_if<Compressor>(&node.processor)) {
@@ -140,7 +140,10 @@ public:
                 if (stageEnabled) latency += lim->latency();
             } else {
                 auto& effect = std::get<Plugin>(node.processor);
+                const bool starting = !node.enabled || effect->loading();
                 bool ok = effect->process(samples, frames, remainingMs(submitted, Clock::now()), stageEnabled);
+                if (!stageEnabled && node.enabled && node.slot)
+                    state.plugins[node.slot - state.stage].latency = 0;
                 node.enabled = stageEnabled;
                 if (!stageEnabled) {
                     if (node.slot) {
@@ -151,7 +154,7 @@ public:
                     continue;
                 }
                 bool failed = !ok;
-                bool loading = failed && effect->loading();
+                bool loading = failed && starting;
                 warning = std::max(warning, effect->stateWarning());
                 latency += effect->latency();
                 if (failed && !loading) ++faults;
@@ -165,9 +168,7 @@ public:
                         stats.noBudget = LONG(effect->noBudget);
                         stats.pending = LONG(effect->pendingReply);
                         stats.failures = LONG(effect->failedWorker);
-                        stats.delay = LONG(effect->latency());
-                        stats.measured = effect->hasMeasurement();
-                        stats.present = 1;
+                        stats.publishLatency(effect->latency(), effect->hasMeasurement());
                     }
                     node.peak.observe(samples, frames);
                     if (publish) node.slot->db = node.peak.readAndResetDb();

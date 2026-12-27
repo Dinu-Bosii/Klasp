@@ -17,8 +17,18 @@ int wmain(int argc, wchar_t** argv) {
     using namespace vstmic;
     State sample{};
     auto& plugin = sample.plugins[2];
-    plugin.present = 1;
-    plugin.delay = 2400;
+    plugin.publishLatency(2400, false);
+    auto& meter = sample.stage[2];
+    meter.initialize(8, true);
+    if (meter.setEnabled(7, false) || !meter.enabled() ||
+        !meter.setEnabled(8, false) || meter.enabled()) return 60;
+    LiveParams params{};
+    LONG prior = -2;
+    params.version = prior;
+    Settings edit{}, applied{};
+    edit.highPassHz = 123;
+    params.publish(edit, 8);
+    if (!params.read(prior, applied, 8) || applied.highPassHz != 123) return 61;
     plugin.noBudget = 7;
     plugin.pending = 4;
     sample.queueLost = 480;

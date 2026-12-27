@@ -67,10 +67,12 @@ void verifySettings(SettingsView& view) {
     if (peer.state->params[0].read(seen, values, 0))
         throw hresult_error(E_FAIL, L"Edit reached retiring engine");
     peer.state->engineGeneration.increment();
+    peer.state->stage[0].initialize(peer.state->engineGeneration, true);
     view.refresh();
     if (!peer.state->params[0].read(seen, values, 1) || values.highPassHz != 111)
         throw hresult_error(E_FAIL, L"Live filter edit");
     peer.state->engineGeneration.increment();
+    peer.state->stage[0].initialize(peer.state->engineGeneration, true);
     view.needsCheck = true;
     view.updateSave(2000);
     view.saveIfDue(2700);
@@ -82,7 +84,7 @@ void verifySettings(SettingsView& view) {
         toggle.IsChecked(!wasEnabled);
         view.updateSave(2800);
         view.saveIfDue(3500);
-        if (bool(peer.state->stage[0].enabled) == wasEnabled || restarts != 1)
+        if (peer.state->stage[0].enabled() == wasEnabled || restarts != 1)
             throw hresult_error(E_FAIL, L"Live stage toggle should not restart engine");
         // Edit built-in parameter while disabled, autosave, then re-enable: new value must be republished.
         view.rack.controls[0][0].first.Value(145);
@@ -91,7 +93,7 @@ void verifySettings(SettingsView& view) {
         toggle.IsChecked(wasEnabled);
         view.updateSave(4400);
         view.saveIfDue(5100);
-        if (bool(peer.state->stage[0].enabled) != wasEnabled || restarts != 1 ||
+        if (peer.state->stage[0].enabled() != wasEnabled || restarts != 1 ||
             !peer.state->params[0].read(seen, values, 2) || values.highPassHz != 145)
             throw hresult_error(E_FAIL, L"Re-enable should republish edited built-in parameter");
         view.rack.controls[0][0].first.Value(111);

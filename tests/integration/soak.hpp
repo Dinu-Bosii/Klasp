@@ -89,22 +89,23 @@ inline int soak(unsigned seconds, const char* speechPath, bool overnight) {
             do {
                 std::this_thread::sleep_for(milliseconds(1000));
                 auto elapsed = duration_cast<milliseconds>(Clock::now() - start).count();
-                auto row = [&](size_t stage, const State::PluginStats& p) {
+                auto row = [&](size_t stage, const State::PluginStats& p, State::PluginStats::Delay delay) {
                     timeline << elapsed / 1000.0 << ',' << unsigned(state.captured) << ',' << unsigned(state.completed)
                              << ',' << unsigned(state.fallbackFrames) << ',' << unsigned(state.expired)
                              << ',' << unsigned(state.queueLost) << ',' << unsigned(state.underruns)
                              << ',' << unsigned(state.dropped) << ',' << stage << ',' << unsigned(p.processed)
                              << ',' << unsigned(p.offline) << ',' << unsigned(p.noBudget) << ',' << unsigned(p.pending)
-                             << ',' << unsigned(p.failures) << ',' << unsigned(p.delay) << ',' << unsigned(p.measured)
+                             << ',' << unsigned(p.failures) << ',' << delay.frames << ',' << unsigned(delay.measured)
                              << ',' << unsigned(state.stateWarning) << '\n';
                 };
                 bool any = false;
                 for (size_t i = 0; i < State::slots; ++i) {
-                    if (!state.plugins[i].present) continue;
-                    row(i + 1, state.plugins[i]);
+                    auto delay = state.plugins[i].readLatency();
+                    if (!delay.present) continue;
+                    row(i + 1, state.plugins[i], delay);
                     any = true;
                 }
-                if (!any) row(0, {});
+                if (!any) row(0, {}, {});
                 timeline.flush();
             } while (!stop.stop_requested() && timeline);
         });

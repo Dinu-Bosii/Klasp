@@ -102,9 +102,15 @@ int main(int argc, char** argv) {
         unavailable.process(samples.data(), 480);
         for (auto sample : samples) if (!(std::abs(sample + 0.05f) < 0.00001f)) return 21;
     }
-    if (offline.plugins[0].present || !offline.plugins[1].present || offline.plugins[2].present ||
+    if (offline.plugins[0].readLatency().present || !offline.plugins[1].readLatency().present || offline.plugins[2].readLatency().present ||
         offline.plugins[1].offline != 8 || offline.plugins[1].processed || !offline.stage[1].fault)
         return 19;
+    offline.stage[1].setEnabled(0, false);
+    unavailable.process(samples.data(), 480);
+    if (offline.plugins[1].readLatency().present || offline.faults) return 70;
+    offline.stage[1].setEnabled(0, true);
+    unavailable.process(samples.data(), 480);
+    if (offline.stage[1].fault == 1 || offline.faults) return 71;
     // Live built-in toggle off/on crossfades and bypasses without rebuilding SignalChain.
     {
         State toggleState{};
@@ -118,25 +124,25 @@ int main(int argc, char** argv) {
         samples.fill(1.f);
         toggleChain.process(samples.data(), 480);
         if (std::abs(samples.back() - 0.1f) > 0.001f) return 31;
-        toggleState.stage[2].enabled = 0;
+        toggleState.stage[2].setEnabled(0, false);
         samples.fill(1.f);
         toggleChain.process(samples.data(), 480);
         if (!(samples.front() < 0.2f && std::abs(samples.back() - 1.f) < 0.001f)) return 32;
         samples.fill(1.f);
         toggleChain.process(samples.data(), 480);
         if (samples.front() != 1.f || samples.back() != 1.f) return 33;
-        toggleState.stage[2].enabled = 1;
+        toggleState.stage[2].setEnabled(0, true);
         samples.fill(1.f);
         toggleChain.process(samples.data(), 480);
         if (!(samples.front() > 0.99f && std::abs(samples.back() - 0.1f) < 0.001f)) return 34;
         // Edit while disabled, then re-enable: first enabled packet must apply new makeupDb.
-        toggleState.stage[2].enabled = 0;
+        toggleState.stage[2].setEnabled(0, false);
         samples.fill(1.f);
         toggleChain.process(samples.data(), 480);
         auto updated = toggleCfg.stages[2].params;
         updated.makeupDb = -6;
         toggleState.params[2].publish(updated, 0);
-        toggleState.stage[2].enabled = 1;
+        toggleState.stage[2].setEnabled(0, true);
         samples.fill(1.f);
         toggleChain.process(samples.data(), 480);
         if (!(samples.front() > 0.99f && std::abs(samples.back() - 0.501187f) < 0.005f)) return 35;
@@ -159,7 +165,7 @@ int main(int argc, char** argv) {
         limState.params[0].publish(limParams, 0);
         samples.fill(0.f);
         if (limChain.process(samples.data(), 480) != Limiter::lookaheadFrames) return 38;
-        limState.stage[0].enabled = 0;
+        limState.stage[0].setEnabled(0, false);
         if (limChain.process(samples.data(), 480) != 0) return 39;
     }
     return 0;

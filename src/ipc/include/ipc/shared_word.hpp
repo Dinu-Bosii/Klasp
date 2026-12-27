@@ -14,6 +14,9 @@ public:
     SharedWord& operator=(const SharedWord&) = delete;
     operator T() const noexcept { return static_cast<T>(ReadAcquire(&bits)); }
     void operator=(T value) noexcept { InterlockedExchange(&bits, static_cast<LONG>(value)); }
+    bool replace(LONG expected, LONG value) noexcept requires std::is_same_v<T, LONG> {
+        return InterlockedCompareExchange(&bits, value, expected) == expected;
+    }
     void toggle() noexcept requires std::is_same_v<T, LONG> { InterlockedXor(&bits, 1); }
     void increment() noexcept requires std::is_same_v<T, LONG> { InterlockedIncrement(&bits); }
 };
