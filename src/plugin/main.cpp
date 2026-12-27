@@ -32,11 +32,14 @@ static void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
     requireSuccess(component->setActive(true));
     // Some plugins defer restoring controller-linked modes until createView() runs after activation.
     if (snapshot.restored()) editor.warmView();
-    MSG pending{};
-    while (PeekMessageW(&pending, nullptr, 0, 0, PM_REMOVE)) {
-        TranslateMessage(&pending);
-        DispatchMessageW(&pending);
-    }
+    auto pumpMessages = [] {
+        MSG msg{};
+        for (int i = 0; i < 32 && PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE); ++i) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    };
+    pumpMessages();
     if (editor.takeLatencyChange()) {
         requireSuccess(component->setActive(false));
         requireSuccess(component->setActive(true));
@@ -70,27 +73,34 @@ static void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
             processor->setProcessing(true);
             AudioPriority priority;
             SetEvent(ipc.ready.value);
-            while (WaitForSingleObject(ipc.request.value, INFINITE) == WAIT_OBJECT_0) {
-                auto n = block.frames;
-                if (!n) {
-                    editor.parameterChanged.store(false);
-                    params.clearQueue();
-                    editor.changes.transferChangesTo(params);
-                    if (params.getParameterCount() > 0) {
-                        constexpr unsigned flushFrames = 64;
-                        data.numSamples = flushFrames;
-                        input.silenceFlags = output.silenceFlags = 0;
-                        std::fill_n(in[0], flushFrames, 0.f);
-                        std::fill_n(in[1], flushFrames, 0.f);
-                        std::fill_n(out[0], flushFrames, 0.f);
-                        std::fill_n(out[1], flushFrames, 0.f);
-                        data.inputParameterChanges = &params;
-                        processor->process(data);
-                    }
-                    break;
-                }
+            HANDLE work[]{ipc.request.value, editor.flush.value};
+            unsigned applied = 0;
+            data.inputParameterChanges = &params;
+            for (;;) {
+                auto wake = WaitForMultipleObjects(2, work, FALSE, INFINITE);
+                if (wake != WAIT_OBJECT_0 && wake != WAIT_OBJECT_0 + 1) break;
+                const bool flush = wake == WAIT_OBJECT_0 + 1;
+                auto n = flush ? 0u : block.frames;
                 if (n > Block::limit) break;
-                if (editor.takeLatencyChange()) {
+                const bool change = n && editor.takeLatencyChange();
+                auto revision = editor.pendingRevision();
+                params.clearQueue();
+                editor.changes.transferChangesTo(params);
+                if (revision != applied) block.parameterRevision.increment();
+                if (change || !n) {
+                    // A split controller delivers its edit through process().
+                    // Flush before reactivation without advancing the audio stream.
+                    if (params.getParameterCount()) {
+                        data.numSamples = n ? 0 : 64;
+                        input.silenceFlags = output.silenceFlags = 0;
+                        for (auto channel : in) std::fill_n(channel, data.numSamples, 0.f);
+                        if (processor->process(data) != kResultOk) break;
+                        params.clearQueue();
+                    }
+                    applied = revision;
+                    editor.markApplied(revision);
+                    if (flush) continue;
+                    if (!n) break;
                     processor->setProcessing(false);
                     SetEvent(requestChange.value);
                     if (WaitForSingleObject(resumed.value, INFINITE) != WAIT_OBJECT_0 || !activated)
@@ -104,11 +114,11 @@ static void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
                     in[1][i] = block.input[i * 2 + 1];
                     out[0][i] = out[1][i] = 0;
                 }
-                params.clearQueue();
-                if (editor.parameterChanged.exchange(false)) block.parameterRevision.increment();
-                editor.changes.transferChangesTo(params);
-                data.inputParameterChanges = &params;
                 if (processor->process(data) != kResultOk) break;
+                if (revision != applied) {
+                    applied = revision;
+                    editor.markApplied(revision);
+                }
                 for (unsigned i = 0; i < n; ++i) {
                     block.output[i * 2] = out[0][i];
                     block.output[i * 2 + 1] = out[1][i];
@@ -122,13 +132,22 @@ static void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
     });
     HANDLE events[]{finished.value, requestChange.value};
     for (;;) {
-        auto wake = MsgWaitForMultipleObjects(2, events, FALSE, INFINITE, QS_ALLINPUT);
+        // MWMO_INPUTAVAILABLE can keep reporting a nonempty paint queue.
+        auto wake = WaitForMultipleObjects(2, events, FALSE, 0);
+        if (wake == WAIT_TIMEOUT)
+            wake = MsgWaitForMultipleObjectsEx(2, events, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         if (wake == WAIT_OBJECT_0) break;
         if (wake == WAIT_OBJECT_0 + 1) {
-            activated = component->setActive(false) == kResultOk && component->setActive(true) == kResultOk;
-            if (activated) {
-                ipc.block->latency = LONG(processor->getLatencySamples());
-                ipc.block->latencyRevision.increment();
+            try {
+                activated = component->setActive(false) == kResultOk && component->setActive(true) == kResultOk;
+                if (activated) {
+                    ipc.block->latency = LONG(processor->getLatencySamples());
+                    ipc.block->latencyRevision.increment();
+                }
+            } catch (...) {
+                activated = false;
+                SetEvent(resumed.value);
+                throw;
             }
             SetEvent(resumed.value);
             continue;
@@ -140,11 +159,7 @@ static void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
             SetEvent(ipc.request.value);
             break;
         }
-        MSG msg;
-        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
+        pumpMessages();
     }
     audio.join();
     editor.shutdown();

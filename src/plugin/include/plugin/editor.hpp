@@ -1,5 +1,6 @@
 #pragma once
 #include "ipc/messages.hpp"
+#include "ipc/handle.hpp"
 #include "ipc/shared_word.hpp"
 #include "plugin/snapshot.hpp"
 #include <atomic>
@@ -19,11 +20,21 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
     bool edited = false;
     bool restoring = false;
     std::atomic<bool> latencyChanged{false};
+    std::atomic<unsigned> submitted{0}, applied{0};
     IEditController* controller;
     IPtr<IPlugView> view;
     HWND hwnd{};
     static constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
 
+    void saveWhenApplied() {
+        KillTimer(hwnd, 1);
+        if (submitted.load() == applied.load()) snapshot.save();
+        else {
+            // Standby has no regular audio packets to deliver queued edits.
+            SetEvent(flush.value);
+            SetTimer(hwnd, 1, 50, nullptr);
+        }
+    }
     static LRESULT CALLBACK dispatch(HWND window, UINT msg, WPARAM w, LPARAM l) {
         auto self = reinterpret_cast<Editor*>(GetWindowLongPtrW(window, GWLP_USERDATA));
         if (self && msg == ipc::openEditorMessage) {
@@ -40,13 +51,12 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
             return 0;
         }
         if (self && msg == WM_TIMER && w == 1) {
-            KillTimer(window, 1);
-            self->snapshot.save();
+            self->saveWhenApplied();
             return 0;
         }
         if (self && msg == WM_CLOSE) {
             ShowWindow(window, SW_HIDE);
-            self->snapshot.save();
+            self->saveWhenApplied();
             self->detach();
             return 0;
         }
@@ -100,7 +110,10 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
         SetForegroundWindow(hwnd);
     }
 public:
+    Handle flush{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
     ParameterChangeTransfer changes{4096};
+    unsigned pendingRevision() const { return submitted.load(); }
+    void markApplied(unsigned revision) { applied.store(revision); }
     Editor(IEditController* ctrl, const std::wstring& title, Snapshot& state,
            Counter* opening = nullptr, Counter* revision = nullptr)
         : snapshot(state), busy(opening), activity(revision), controller(ctrl) {
@@ -128,7 +141,7 @@ public:
         restoring = wasRestoring;
     }
     void shutdown() {
-        if (edited) snapshot.save();
+        if (edited && submitted.load() == applied.load()) snapshot.save();
         detach();
         if (controller) controller->setComponentHandler(nullptr);
         if (hwnd) DestroyWindow(hwnd);
@@ -141,7 +154,7 @@ public:
     tresult PLUGIN_API beginEdit(ParamID) override { return kResultOk; }
     tresult PLUGIN_API performEdit(ParamID id, ParamValue value) override {
         changes.addChange(id, value, 0);
-        parameterChanged.store(true);
+        ++submitted;
         if (!restoring) {
             edited = true;
             if (hwnd) SetTimer(hwnd, 1, 500, nullptr);
@@ -149,10 +162,12 @@ public:
         return kResultOk;
     }
     tresult PLUGIN_API endEdit(ParamID) override { return kResultOk; }
-    std::atomic<bool> parameterChanged{false};
     bool takeLatencyChange() { return latencyChanged.exchange(false); }
     tresult PLUGIN_API restartComponent(int32 flags) override {
-        if (flags & kLatencyChanged) latencyChanged.store(true);
+        if (flags & kLatencyChanged) {
+            if (activity) activity->increment();
+            latencyChanged.store(true);
+        }
         return flags == kLatencyChanged ? kResultOk : kNotImplemented;
     }
 };
