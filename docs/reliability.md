@@ -267,3 +267,41 @@ Encoded recurring failure classes from the last 25 commits into types, `static_a
 - **Worker thread termination and lost wakes (`guarded-threads`, `no-terminate`):** Added RAII `FinishGuard` and `try`/`catch (...)` around `VSTMic.Plugin.exe`'s audio `std::jthread` so `finished.value` is always signaled on exit or exception.
 - **Fixed-size path buffers and aborting format calls (`single-win32-helpers`, `no-aborting-swprintf`):** Reused `executablePath()` and dynamic `RegGetValueW` sizing in `src/tray/include/tray/shell.hpp`, and replaced the remaining `swprintf_s` calls in `src/ui/settings_view.hpp` with `_snwprintf_s(..., _TRUNCATE)`.
 - **CI/CTest gate:** Added `scripts/check.ps1` and registered `repo.checks` in `tests/CMakeLists.txt`. Added the enforcement table to `AGENTS.md`.
+
+## 2026-12-27 — Worker lifecycle and IPC follow-up
+
+Antigravity handoff for conversation `97f748c9-677d-4501-a55d-4bfd11d3c7b6`. The investigation started at `9b33e14`. Review the implementation with `git diff 9b33e14..ef5bc66 -- src tests`. The [architecture](architecture.md#live-edits-and-persistence) describes the v6 mapping. Rebuild and deploy all processes together.
+
+| Reproducer at baseline | Change | Local result after the fix |
+| --- | --- | --- |
+| Reactivation threw while the audio thread waited for resume. The 1.5 s watchdog fired. | `c399da0` signals failure and wakes the audio thread before unwinding. | The harness caught the exception and returned without the watchdog. |
+| Closing a split editor during a lookahead edit produced 480 frames of delay but reported zero. | `c399da0` delivers queued changes before querying latency. | The impulse arrived 480 frames later and the effect reported 480. |
+| A continuously invalidated view starved reactivation. | `c399da0` checks worker events before waiting for more window messages. | The paint probe reported 480 frames, zero pending replies and zero failed workers. Checking only the failure count missed starvation in an intermediate build. |
+| A 160 ms activation after 5.1 s with the editor open caused a restart. | `c399da0` counts latency notifications as editor activity for hang detection. | The editor stayed visible, the latency updated and the worker survived. Packets still use the normal DSP budget. |
+| A standby edit changed gain to 0.8 but a crash restored 0.25. | `c399da0` defers saving until the processor acknowledges the edit. | Both live and restored gain were 0.8. |
+| Shutdown skipped saving after a 20 ms packet exceeded its 2 ms budget. | `fb0a016` drains the pending reply before sending the shutdown request. | The probe saw one pending reply and a saved snapshot. `plugin.recovery` also verifies the worker receives the shutdown request. |
+| Disabling during startup left a hidden worker alive beyond 20 seconds without further packets. | `fb0a016` publishes a successful start only while the stage is starting. | The worker PID cleared. `plugin.recovery` gates startup with events and checks graceful retirement. |
+| The first warm or cold enable packet reported an unavailable plugin. | `fb0a016` and `ef5bc66` distinguish startup from failure at the packet boundary. | Both paths reported loading and zero faults. `engine.chain` checks re-enable. |
+| A disabled plugin still contributed 512 frames to the UI. | `ef5bc66` clears the latency word on disable. | The client reported zero plugins and zero frames. `engine.chain` checks immediate removal. |
+| Concurrent reads combined delay and measurement status from different publications. | `ef5bc66` packs both into one word per slot. | `ipc.client` checks 10,000 reads against the two allowed pairs. |
+| A rejected toggle changed a replacement engine's slot. | `ef5bc66` conditions the write on the generation in the slot. | `ipc.client` rejects a stale write and accepts the current one. `ui.settings` checks live toggles after a restart. |
+| Wrapping a parameter version to zero lost a valid edit. | `ef5bc66` skips the empty version. | `audio.status` read the new 123 Hz value across wraparound. |
+
+**Verification.** Codex ran `cmake --preset windows`, `cmake --build --preset release` and `ctest --preset release`. All 11 passed on the interactive desktop. The sandbox alone could not start the WinUI test. The handshake crash probe returned the original dry sample of 0.5. Rapid toggles recovered with zero worker failures in the healthy case. The separate deliberate crash run registered 12 failures and processed 27 blocks.
+
+The final `build/windows/bin/Release/dsp_test.exe --soak 60` processed 6,000 of 6,000 synthetic packets. DSP time peaked at 7.9163 ms and submission to completion at 9.4267 ms. There were zero DSP calls over 10 ms, bypasses, fallback frames, expired frames, queue losses, drops, underruns or nonfinite samples. Alignment remained unconfirmed. This run did not measure live microphone continuity.
+
+**Independent review pending.** Antigravity returned quota errors for Gemini Neon Medium and Claude Opus 5.5 Medium. Neither reviewed the changes or ran tests. Recheck the diff and release suite above. The original probes and report are local build artifacts under `build/interrogate-97f7`. The post-fix binaries under `fixed` were compiled against this revision. Their original finding titles are hard-coded. Check the measured values in the table. These commands require those local artifacts and can briefly open synthetic plugin windows.
+
+```powershell
+$probe = 'build/interrogate-97f7/fixed'
+& "$probe/1/full.exe"
+& "$probe/1/repro_reenable_fault.exe"
+& "$probe/1/crash.exe"
+& "$probe/1/stress_toggle.exe"
+& "$probe/2/repro_serve_deadlock.exe"
+foreach ($case in '1','2a','3','4','5') { & "$probe/2/measured.exe" $case }
+& "$probe/3/repro_disabled_latency.exe"
+```
+
+The synthetic editor probes are outside CTest. Real plugin compatibility with zero-sample parameter delivery and audible transitions on live hardware remain unverified. A worker that cannot drain within 100 ms or exit within the overall 500 ms teardown budget can still lose its latest unsaved edit.
