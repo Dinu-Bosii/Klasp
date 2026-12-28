@@ -2,6 +2,10 @@ add_executable(buffer_test unit/buffer.cpp)
 target_link_libraries(buffer_test PRIVATE vstmic_options vstmic_audio)
 add_test(NAME audio.buffer COMMAND buffer_test)
 
+add_executable(cable_latency_test unit/cable_latency.cpp)
+target_link_libraries(cable_latency_test PRIVATE vstmic_options)
+add_test(NAME audio.cable_latency COMMAND cable_latency_test)
+
 add_executable(recovery_test reliability/recovery.cpp)
 target_link_libraries(recovery_test PRIVATE vstmic_options vstmic_engine ole32)
 add_test(NAME plugin.recovery COMMAND recovery_test)

@@ -88,7 +88,9 @@ The optional cable check specifically requires VB-Audio Virtual Cable with its s
     & "$bin\cable_test.exe"
     & "$bin\cable_test.exe" --latency
 
-Pass `--latency` to measure raw WASAPI shared-mode round-trip latency across five pulse trials.
+For `--latency`, mute other senders to the cable, including VSTMic. The test sends 30 quiet 1 ms pulses. Other audio can trigger the detector. Keep the sample rate and receiving applications consistent between comparisons.
+
+The result measures elapsed time from submitting a pulse to its capture sample using the WASAPI packet timestamp at 48 kHz. It includes render padding and Windows audio processing. It excludes the microphone and the VSTMic effect chain. Compare median and nearest-rank P95 only across clean runs of this version. The first capture packet can carry a startup discontinuity. Later discontinuities, timestamp errors or fewer than 30 valid trials cause a nonzero exit. The hardware-free `audio.cable_latency` test checks timestamp arithmetic and summary statistics.
 
 ## Reproducible performance benchmark
 

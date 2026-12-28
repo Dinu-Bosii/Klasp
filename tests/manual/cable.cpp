@@ -2,7 +2,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
-#include <numeric>
+#include "../cable_latency.hpp"
 #include <vector>
 #include "platform/windows/wasapi.hpp"
 
@@ -74,14 +74,20 @@ int measureCableLatency() {
     check(input.client->Start());
     check(output.client->Start());
     HANDLE events[]{input.ready.handle, output.ready.handle};
-    LARGE_INTEGER freq{}, sentAt{};
+    LARGE_INTEGER freq{};
     QueryPerformanceFrequency(&freq);
+    constexpr unsigned trials = 30;
     std::vector<double> samplesMs;
-    constexpr int trials = 5;
-    for (int trial = 0; trial < trials; ++trial) {
-        bool armed = false, fired = false, detected = false;
-        auto phaseStart = GetTickCount64();
-        while (GetTickCount64() - phaseStart < 1500 && !detected) {
+    samplesMs.reserve(trials);
+    unsigned gaps = 0, startupGaps = 0, timestampErrors = 0, sent = 0;
+    UINT32 minPadding = output.capacity, maxPadding = 0;
+    bool firstPacket = true;
+    for (unsigned trial = 0; trial < trials; ++trial) {
+        bool fired = false, done = false;
+        double sentMs = 0;
+        const auto start = GetTickCount64();
+        // Keep both streams flowing, including during the quiet interval.
+        while (!done && GetTickCount64() - start < 1500) {
             auto wake = WaitForMultipleObjects(2, events, FALSE, 500);
             if (wake == WAIT_OBJECT_0 + 1) {
                 UINT32 padding;
@@ -92,49 +98,64 @@ int measureCableLatency() {
                 check(sink->GetBuffer(n, &bytes));
                 auto dst = reinterpret_cast<float*>(bytes);
                 std::fill_n(dst, n * 2, 0.f);
-                if (armed && !fired) {
-                    const unsigned burst = std::min<unsigned>(n, 48);
-                    for (unsigned i = 0; i < burst; ++i)
-                        dst[2*i] = dst[2*i+1] = 0.02f;
-                    QueryPerformanceCounter(&sentAt);
+                if (!fired && n >= 48 && GetTickCount64() - start >= 200) {
+                    std::fill_n(dst, 48 * 2, 0.02f);
+                    minPadding = std::min(minPadding, padding);
+                    maxPadding = std::max(maxPadding, padding);
+                    ++sent;
                     fired = true;
+                    LARGE_INTEGER now{};
+                    QueryPerformanceCounter(&now);
+                    sentMs = 1000.0 * double(now.QuadPart) / double(freq.QuadPart);
                 }
                 check(sink->ReleaseBuffer(n, 0));
             } else if (wake == WAIT_OBJECT_0) {
                 UINT32 n;
-                DWORD flags;
-                BYTE* bytes;
-                check(source->GetBuffer(&bytes, &n, &flags, nullptr, nullptr));
-                if (!n) continue;
-                if (!armed && GetTickCount64() - phaseStart >= 200) armed = true;
-                if (fired && !(flags & AUDCLNT_BUFFERFLAGS_SILENT)) {
-                    auto src = reinterpret_cast<const float*>(bytes);
-                    for (unsigned i = 0; i < n; ++i) {
-                        if (std::abs(src[2*i]) > 0.005f) {
-                            LARGE_INTEGER now{};
-                            QueryPerformanceCounter(&now);
-                            double ms = 1000.0 * double(now.QuadPart - sentAt.QuadPart) / double(freq.QuadPart)
-                                        - 1000.0 * double(n - i) / 48000.0;
-                            if (ms > 0 && ms < 500) {
+                check(source->GetNextPacketSize(&n));
+                while (n) {
+                    BYTE* bytes;
+                    DWORD flags;
+                    UINT64 timestamp;
+                    check(source->GetBuffer(&bytes, &n, &flags, nullptr, &timestamp));
+                    if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) {
+                        if (firstPacket) ++startupGaps;
+                        else ++gaps;
+                    }
+                    firstPacket = false;
+                    if (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) ++timestampErrors;
+                    if (fired && !done && !(flags & (AUDCLNT_BUFFERFLAGS_SILENT |
+                            AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR | AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY))) {
+                        auto src = reinterpret_cast<const float*>(bytes);
+                        for (unsigned i = 0; i < n; ++i) {
+                            double ms = cable::elapsedMs(sentMs, timestamp, i);
+                            if (cable::pulse(src[2*i], ms)) {
                                 samplesMs.push_back(ms);
-                                detected = true;
+                                done = true;
                                 break;
                             }
                         }
                     }
+                    check(source->ReleaseBuffer(n));
+                    check(source->GetNextPacketSize(&n));
                 }
-                check(source->ReleaseBuffer(n));
-            } else return 1;
+            } else {
+                std::cerr << "Cable event wait failed or timed out: " << wake << '\n';
+                return 1;
+            }
         }
-        Sleep(100);
     }
-    if (samplesMs.size() < 3) return 1;
-    std::sort(samplesMs.begin(), samplesMs.end());
-    double median = samplesMs[samplesMs.size() / 2];
-    std::cout << "WASAPI cable round-trip (n=" << samplesMs.size() << "): median "
-              << median << " ms (min " << samplesMs.front() << " ms, max " << samplesMs.back()
-              << " ms), capture buffer " << input.capacity << " frames, render buffer "
-              << output.capacity << " frames\n";
+    std::cout << "WASAPI cable: " << samplesMs.size() << "/" << trials << " valid, " << sent
+              << " sent, discontinuities " << gaps << " (startup " << startupGaps
+              << "), timestamp errors " << timestampErrors << '\n'
+              << "Capture buffer " << input.capacity << " frames, render buffer "
+              << output.capacity << " frames";
+    if (sent) std::cout << ", render padding at send " << minPadding << "-" << maxPadding << " frames";
+    std::cout << '\n';
+    if (samplesMs.empty()) return 1;
+    auto stats = cable::summarize(samplesMs);
+    std::cout << "Submission to capture (ms): min " << stats.minimum << ", median " << stats.median
+              << ", p95 " << stats.p95 << ", max " << stats.maximum << '\n';
+    if (samplesMs.size() != trials || gaps || timestampErrors) return 1;
     return 0;
 }
 
