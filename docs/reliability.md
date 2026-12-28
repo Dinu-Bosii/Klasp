@@ -319,3 +319,9 @@ The old five-pulse benchmark slept with both streams running and read one packet
 The new benchmark keeps streaming between pulses, drains capture packets, and uses the WASAPI timestamp plus the within-packet frame offset. It measures the Windows cable path including queued render frames. It does not measure isolated driver delay or receiving app delivery time.
 
 Local Release verification passed all 13 CTest checks. The hardware-free timing test also passed after adding boundary checks. Three manual runs at the saved 3,072-sample setting detected 90 of 90 pulses. Medians were 97.02, 100.52 and 100.78 ms. Each run had one startup discontinuity, zero later discontinuities and zero timestamp errors. The final run had a P95 of 102.30 ms and 96–576 frames of render padding. A new 7,168-sample baseline is needed to evaluate tuning. No production audio code changed.
+
+### Follow-up: `IAudioClient3` low-latency shared render
+
+Based on the standalone comparison in [wasapi-latency-2026-12-28.md](wasapi-latency-2026-12-28.md) (average run median dropped from `103.45 ms` to `61.37 ms` without locking other apps), `Stream` in `src/platform/include/platform/windows/wasapi.hpp` now tries `IAudioClient3::InitializeSharedAudioStream` at `minPeriod` for the render output when the mix format is 48 kHz stereo 32-bit float (`isStereo48kFloat`), falling back to standard shared WASAPI otherwise. Capture remains in standard shared mode so DSP cadence and worker budget are unchanged.
+
+- **Unverified:** Live microphone + VB-Cable `--probe` and desktop-load continuity with `IAudioClient3` enabled (CPU, underruns, fallback frames, and plugin bypasses).

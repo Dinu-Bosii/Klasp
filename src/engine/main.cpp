@@ -12,7 +12,10 @@ BOOL WINAPI onStop(DWORD type) {
 int route(IMMDevice* mic, IMMDevice* cable, unsigned probe, bool effects, State& state, const Session& settings) {
     SignalChain chain(state, settings, effects);
     if (probe) chain.waitForProbe();
-    Stream input(mic), output(cable);
+    Stream input(mic), output(cable, true);
+    if (output.lowLatencyActive)
+        std::wcout << L"Output low-latency shared period: " << output.periodFrames
+                   << L" frames (buffer " << output.capacity << L").\n";
     ComPtr<IAudioCaptureClient> source;
     ComPtr<IAudioRenderClient> sink;
     check(input.client->GetService(IID_PPV_ARGS(&source)));

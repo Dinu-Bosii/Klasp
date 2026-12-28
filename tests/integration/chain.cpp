@@ -2,6 +2,7 @@
 #include <winrt/base.h>
 #include <array>
 #include <charconv>
+#include "platform/windows/wasapi.hpp"
 #include "soak.hpp"
 
 using namespace vstmic;
@@ -167,6 +168,29 @@ int main(int argc, char** argv) {
         if (limChain.process(samples.data(), 480) != Limiter::lookaheadFrames) return 38;
         limState.stage[0].setEnabled(0, false);
         if (limChain.process(samples.data(), 480) != 0) return 39;
+    }
+    // Low-latency shared render only accepts 48 kHz stereo 32-bit float mix formats.
+    {
+        WAVEFORMATEX plainFloat{WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 384000, 8, 32, 0};
+        if (!isStereo48kFloat(plainFloat)) return 40;
+        WAVEFORMATEXTENSIBLE extFloat{};
+        extFloat.Format = {WAVE_FORMAT_EXTENSIBLE, 2, 48000, 384000, 8, 32,
+                           sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)};
+        extFloat.Samples.wValidBitsPerSample = 32;
+        extFloat.dwChannelMask = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT;
+        extFloat.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+        if (!isStereo48kFloat(extFloat.Format)) return 41;
+        auto wrongRate = plainFloat;
+        wrongRate.nSamplesPerSec = 44100;
+        auto mono = plainFloat;
+        mono.nChannels = 1;
+        auto pcm16 = plainFloat;
+        pcm16.wFormatTag = WAVE_FORMAT_PCM;
+        pcm16.wBitsPerSample = 16;
+        auto extPcm = extFloat;
+        extPcm.SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
+        if (isStereo48kFloat(wrongRate) || isStereo48kFloat(mono) ||
+            isStereo48kFloat(pcm16) || isStereo48kFloat(extPcm.Format)) return 42;
     }
     return 0;
 }
