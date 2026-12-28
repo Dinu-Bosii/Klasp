@@ -42,6 +42,7 @@ As of 26 December 2026, tray diagnostics, live built-in effect edits, automatic 
 All non-optional v1.0 scope items are complete. Only one optional follow-up remains:
 
 1. **Optional extended hardware soak.** Measure long-running memory stability and performance on real devices.
+2. **Evaluate separate per-stage Bypass vs Power Off.** Decide whether to keep the single toggle with 20-second hybrid warm standby or split it into a Bypass button (stays loaded in memory) and a Power Off button (unloads immediately).
 
 ## Performance validation
 
