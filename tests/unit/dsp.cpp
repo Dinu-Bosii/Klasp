@@ -85,14 +85,16 @@ int main() {
         silent[0] = silent[1] = 0.f;
         look.apply(silent, 1);
     }
-    float maxAbs = 0;
+    float maxAbs = 0, peakAtDelay = 0;
     for (int i = 0; i < 350; ++i) {
         float s[2]{i == 0 ? 1.0f : 0.1f, i == 0 ? -1.0f : 0.1f};
         look.apply(s, 1);
         if (!std::isfinite(s[0]) || !std::isfinite(s[1])) return 15;
-        maxAbs = std::max(maxAbs, std::max(std::abs(s[0]), std::abs(s[1])));
+        float level = std::max(std::abs(s[0]), std::abs(s[1]));
+        maxAbs = std::max(maxAbs, level);
+        if (i == int(Limiter::lookaheadFrames)) peakAtDelay = level;
     }
-    if (maxAbs > ceiling + 0.0001f) return 16;
+    if (peakAtDelay < ceiling * 0.9f || maxAbs > ceiling + 0.0001f) return 16;
     // After the 144-frame window and release complete, O(1) sliding minimum must recover unity gain.
     float rec[2]{0.1f, 0.1f};
     for (int i = 0; i < 48000; ++i) {

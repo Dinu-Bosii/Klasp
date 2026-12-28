@@ -205,6 +205,16 @@ void verifySettings(SettingsView& view) {
         if (metricsText.find(L'~') == std::wstring::npos || metricsText.find(L" ms") == std::wstring::npos ||
             metricsText.find(L"est") != std::wstring::npos || metricsText.find(L"MB") == std::wstring::npos)
             throw hresult_error(E_FAIL, L"Footer metrics mode");
+        view.footerHovered = true;
+        peer.state->plugins[0].publishLatency(960, true);
+        view.updateFooter(false, 5000);
+        if (std::wstring(view.get<TextBlock>(L"FooterInfo").Text()) != metricsText)
+            throw hresult_error(E_FAIL, L"Footer updated while hovered");
+        view.footerHovered = false;
+        view.updateFooter(false, 5000);
+        if (std::wstring(view.get<TextBlock>(L"FooterInfo").Text()) == metricsText)
+            throw hresult_error(E_FAIL, L"Footer did not update after unhover");
+        peer.state->plugins[0].latency = 0;
         view.toggleFooterMode(false);
         if (view.get<TextBlock>(L"FooterInfo").Text() != L"WASAPI   /   48 kHz   /   Stereo")
             throw hresult_error(E_FAIL, L"Footer toggle back");
@@ -241,13 +251,18 @@ void verifySettings(SettingsView& view) {
         view.recovering = true;
         bool imported = view.importConfig(presetFile, dstState);
         bool staged = imported && view.rack.stages.size() == 1 &&
-                      view.pendingStates.size() == 1 &&
                       !std::filesystem::exists(dstState / (view.rack.stages[0].id + L".bin"));
         bool committed = staged && view.commit(dstSettings, true);
         auto savedSnap = dstState / (view.rack.stages[0].id + L".bin");
-        bool persisted = committed && view.pendingStates.empty() &&
+        bool persisted = committed &&
                          std::filesystem::exists(savedSnap) &&
                          std::filesystem::file_size(savedSnap) == 20;
+        if (persisted) {
+            std::ifstream checkSnap(savedSnap, std::ios::binary);
+            unsigned char buf[20]{};
+            persisted = bool(checkSnap.read(reinterpret_cast<char*>(buf), sizeof buf)) &&
+                        buf[12] == 5 && buf[13] == 6 && buf[14] == 7 && buf[15] == 8;
+        }
         view.stateDir = prevStateDir;
         view.recovering = prevRecovering;
         std::filesystem::remove_all(tempDir);

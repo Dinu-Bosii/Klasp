@@ -291,6 +291,13 @@ int wmain(int argc, wchar_t** argv) {
     if (argc == 3 && std::wstring_view(argv[1]) == L"--measure") return measure(argv[2]);
     if (argc == 3) {
         if (std::wstring_view(argv[2]) == L"slow") Sleep(5000);
+        if (std::wstring_view(argv[2]).starts_with(L"Local\\VSTMic.Test.Fail.")) {
+            if (HANDLE h = OpenEventW(EVENT_MODIFY_STATE, FALSE, argv[2])) {
+                SetEvent(h);
+                CloseHandle(h);
+            }
+            return 1;
+        }
         if (std::wstring_view(argv[2]).starts_with(L"Local\\VSTMic.Test.Worker.")) {
             std::wstring name = argv[2];
             Handle entered(OpenEventW(EVENT_MODIFY_STATE, FALSE, name.c_str()));
@@ -333,16 +340,20 @@ int wmain(int argc, wchar_t** argv) {
         if (WaitForSingleObject(stopped.value, 0) != WAIT_OBJECT_0) return 79;
     }
     {
-        // Rapid disable -> re-enable while in retry backoff must wake waitRetry() immediately.
-        Effect retry(L"missing-retry-wake.vst3", L"recovery_test.exe");
-        auto waitStart = GetTickCount64();
-        while (retry.loading() && GetTickCount64() - waitStart < 1000) Sleep(10);
+        // Rapid disable -> re-enable while in waitRetry(1000) must wake immediately.
+        auto failName = L"Local\\VSTMic.Test.Fail." + newGuidString();
+        Handle failed(CreateEventW(nullptr, FALSE, FALSE, failName.c_str()));
+        Effect retry(failName, L"recovery_test.exe");
+        // Failure 0 uses delays[0]=0ms; failure 1 enters waitRetry(1000ms).
+        if (WaitForSingleObject(failed.value, 2000) != WAIT_OBJECT_0 ||
+            WaitForSingleObject(failed.value, 2000) != WAIT_OBJECT_0) return 80;
+        auto waitOffline = GetTickCount64();
+        while (retry.loading() && GetTickCount64() - waitOffline < 500) Sleep(5);
         float packet[960]{};
         retry.process(packet, 480, 10, false);
         retry.process(packet, 480, 10, true);
-        auto wakeStart = GetTickCount64();
-        while (retry.loading() && GetTickCount64() - wakeStart < 800) Sleep(10);
-        if (retry.loading()) return 80;
+        // Must retry well before the 1000 ms backoff expires.
+        if (WaitForSingleObject(failed.value, 600) != WAIT_OBJECT_0) return 81;
     }
     auto before = GetTickCount64();
     {

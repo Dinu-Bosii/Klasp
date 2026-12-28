@@ -201,7 +201,7 @@ int checkLiveCloseNoSilence() {
         }
     });
     serve(worker, &plugin, editor, snap);
-    return (ok.load() && plugin.silent64Calls.load() == 0) ? 0 : 40;
+    return (ok.load() && plugin.silent64Calls.load() == 0 && plugin.lookaheadFrames.load() == 480) ? 0 : 40;
 }
 
 int checkStandbyEditFlushes() {
@@ -210,9 +210,17 @@ int checkStandbyEditFlushes() {
     FakePlugin plugin;
     Snapshot snap(L"", &plugin, &plugin, &worker.block->stateWarning);
     Editor editor(&plugin, L"StandbyFlush", snap, &worker.block->editorBusy, &worker.block->editorActivity);
+    std::atomic<bool> flushedBeforeShutdown{false};
     std::jthread hostThread([&] {
         if (!waitReady(host)) return;
-        Sleep(180);
+        auto deadline = GetTickCount64() + 350;
+        while (GetTickCount64() < deadline) {
+            if (plugin.silent64Calls.load() == 1 && plugin.lookaheadFrames.load() == 480) {
+                flushedBeforeShutdown.store(true);
+                break;
+            }
+            Sleep(10);
+        }
         shutdown(host);
     });
     postTimer(editor, 70, [](HWND h, UINT, UINT_PTR id, DWORD) {
@@ -223,7 +231,7 @@ int checkStandbyEditFlushes() {
         }
     });
     serve(worker, &plugin, editor, snap);
-    return (plugin.silent64Calls.load() == 1 && plugin.lookaheadFrames.load() == 480) ? 0 : 50;
+    return flushedBeforeShutdown.load() ? 0 : 50;
 }
 }
 

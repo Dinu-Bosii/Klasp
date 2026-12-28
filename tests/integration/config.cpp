@@ -108,13 +108,24 @@ int main() {
                  {"type":"vst3","path":"C:\\Users\\secret\\VST3\\Demo.vst3","id":"dead-beef","enabled":false}]
     })");
     exportPreset(presetFile, exportSession, stateDir);
+    std::string rawPreset;
     {
         std::ifstream in(presetFile, std::ios::binary);
-        std::string raw(std::istreambuf_iterator<char>{in}, {});
-        if (raw.find("My Personal USB Mic") != std::string::npos ||
-            raw.find("My Headphones") != std::string::npos ||
-            raw.find("secret") != std::string::npos ||
-            raw.find("dead-beef") != std::string::npos) return 20;
+        rawPreset.assign(std::istreambuf_iterator<char>{in}, {});
+        if (rawPreset.find("My Personal USB Mic") != std::string::npos ||
+            rawPreset.find("My Headphones") != std::string::npos ||
+            rawPreset.find("secret") != std::string::npos ||
+            rawPreset.find("dead-beef") != std::string::npos) return 20;
+    }
+    // Flip a checksum character in the exported VMS2 base64 snapshot; parsePreset must reject it.
+    {
+        auto key = rawPreset.find("\"state\":\"");
+        if (key == std::string::npos) return 26;
+        auto bad = rawPreset;
+        auto pos = key + 9 + 24;
+        bad[pos] = bad[pos] == 'A' ? 'B' : 'A';
+        try { parsePreset(bad); return 27; }
+        catch (const std::runtime_error&) {}
     }
     auto imported = importPreset(presetFile);
     if (imported.inputGain != -3.5 || imported.outputGain != 1.5 || imported.stages.size() != 2 ||
