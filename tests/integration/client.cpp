@@ -1,4 +1,5 @@
 #include "ipc/client.hpp"
+#include <limits>
 #include <thread>
 #include <string>
 #include <string_view>
@@ -30,6 +31,14 @@ int main() {
     client.setGain(Gain::output, 1.24);
     if (state.inputGain != -38 || state.outputGain != 12 ||
         client.gain(Gain::input, 0) != -3.8 || client.gain(Gain::output, 0) != 1.2) return 3;
+    client.setGain(Gain::input, std::numeric_limits<double>::quiet_NaN());
+    client.setGain(Gain::input, std::numeric_limits<double>::infinity());
+    if (state.inputGain != -38) return 13;
+    client.setGain(Gain::input, 999.0);
+    if (state.inputGain != 180) return 13;
+    client.setGain(Gain::input, -999.0);
+    if (state.inputGain != -600) return 13;
+    client.setGain(Gain::input, -3.76);
     client.toggleBypass();
     if (!state.bypass || !client.bypassed() ||
         std::wstring_view(client.status().text) != L"All effects bypassed") return 4;

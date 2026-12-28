@@ -31,6 +31,7 @@ int simulate(const wchar_t* name, HANDLE stopped = nullptr) {
             continue;
         }
         if (b.input[0] == -4) { b.latency = 120; b.latencyRevision.increment(); }
+        if (b.input[0] == -8) { b.latency = -123; b.latencyRevision.increment(); }
         if (b.input[0] == -1) return 42;
         if (b.input[0] == -2) Sleep(3000);
         if (b.input[0] == -3) {
@@ -163,6 +164,22 @@ int checkRouting() {
     if (!(std::abs(dry[958] - 0.01f) < 0.0001f)) return 19;
     auto muted = audio.render(240);
     if (muted[478] != 0 || state.fallbackFrames || state.underruns) return 20;
+    // Non-finite WASAPI capture samples must be sanitized at AudioTransport::submit().
+    std::fill_n(samples, 960, 0.5f);
+    samples[0] = std::numeric_limits<float>::quiet_NaN();
+    samples[1] = std::numeric_limits<float>::infinity();
+    state.inputGain = 0;
+    state.outputGain = 0;
+    state.bypass = 1;
+    for (int i = 0; i < 4; ++i) {
+        audio.submit(samples, 480, [] {});
+        std::fill_n(samples, 960, 0.5f);
+    }
+    for (int i = 0; i < 4; ++i) {
+        auto out = audio.render(480);
+        for (unsigned j = 0; j < 960; ++j)
+            if (!std::isfinite(out[j])) return 83;
+    }
     return 0;
 }
 
@@ -398,6 +415,12 @@ int wmain(int argc, wchar_t** argv) {
         return 35;
     float packet[960]{};
     if (!effect.process(packet, 480, 1000) || effect.latency()) return 28;
+    std::fill_n(packet, 960, 0.f);
+    packet[0] = -4;
+    if (!effect.process(packet, 480, 1000) || effect.latency() != 120) return 29;
+    std::fill_n(packet, 960, 0.f);
+    packet[0] = -8;
+    if (!effect.process(packet, 480, 1000) || effect.latency() != 0) return 82;
     std::fill_n(packet, 960, 0.f);
     packet[0] = -4;
     if (!effect.process(packet, 480, 1000) || effect.latency() != 120) return 29;

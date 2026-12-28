@@ -57,6 +57,7 @@ int route(IMMDevice* mic, IMMDevice* cable, unsigned probe, bool effects, State&
         if (result != WAIT_OBJECT_0 + 2) continue;
         UINT32 padding;
         check(output.client->GetCurrentPadding(&padding));
+        if (padding >= output.capacity) continue;
         UINT32 frames = output.capacity - padding;
         if (!frames) continue;
         while (frames) {

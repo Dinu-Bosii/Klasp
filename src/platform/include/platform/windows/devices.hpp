@@ -27,16 +27,19 @@ inline std::vector<Endpoint> endpoints(IMMDeviceEnumerator* enumerator, EDataFlo
     std::vector<Endpoint> list;
     for (UINT i = 0; i < n; ++i) {
         Endpoint e;
-        check(collection->Item(i, &e.device));
+        if (FAILED(collection->Item(i, &e.device)) || !e.device) continue;
         LPWSTR id = nullptr;
-        check(e.device->GetId(&id));
+        if (FAILED(e.device->GetId(&id)) || !id) continue;
+        struct IdGuard {
+            LPWSTR p;
+            ~IdGuard() { CoTaskMemFree(p); }
+        } idGuard{id};
         e.id = id;
-        CoTaskMemFree(id);
         ComPtr<IPropertyStore> props;
-        check(e.device->OpenPropertyStore(STGM_READ, &props));
+        if (FAILED(e.device->OpenPropertyStore(STGM_READ, &props)) || !props) continue;
         PROPVARIANT value{};
-        check(props->GetValue(PKEY_Device_FriendlyName, &value));
-        if (value.vt == VT_LPWSTR) e.name = value.pwszVal;
+        if (FAILED(props->GetValue(PKEY_Device_FriendlyName, &value))) continue;
+        if (value.vt == VT_LPWSTR && value.pwszVal) e.name = value.pwszVal;
         PropVariantClear(&value);
         list.push_back(std::move(e));
     }

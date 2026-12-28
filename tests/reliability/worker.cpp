@@ -117,7 +117,8 @@ int checkReactivateException() {
     std::jthread hostThread([&] {
         if (!waitReady(host)) return;
         Sleep(30);
-        sendBlock(host, 64);
+        host.block->frames = 64;
+        SetEvent(host.request.value);
     });
     postTimer(editor, 15, [](HWND h, UINT, UINT_PTR id, DWORD) {
         KillTimer(h, id);
@@ -186,10 +187,14 @@ int checkLiveCloseNoSilence() {
     FakePlugin plugin;
     Snapshot snap(L"", &plugin, &plugin, &worker.block->stateWarning);
     Editor editor(&plugin, L"LiveClose", snap, &worker.block->editorBusy, &worker.block->editorActivity);
+    static std::atomic<bool> liveClosed{false};
+    liveClosed.store(false);
     std::atomic<bool> ok{false};
     std::jthread hostThread([&] {
         if (!waitReady(host) || !sendBlock(host, 480)) return;
-        Sleep(25);
+        auto deadline = GetTickCount64() + 500;
+        while (!liveClosed.load() && GetTickCount64() < deadline) Sleep(2);
+        Sleep(15);
         ok.store(sendBlock(host, 480));
         shutdown(host);
     });
@@ -198,6 +203,7 @@ int checkLiveCloseNoSilence() {
         if (auto* ed = reinterpret_cast<Editor*>(GetWindowLongPtrW(h, GWLP_USERDATA))) {
             ed->performEdit(1, 0.75);
             SendMessageW(h, WM_CLOSE, 0, 0);
+            liveClosed.store(true);
         }
     });
     serve(worker, &plugin, editor, snap);
@@ -233,6 +239,73 @@ int checkStandbyEditFlushes() {
     serve(worker, &plugin, editor, snap);
     return flushedBeforeShutdown.load() ? 0 : 50;
 }
+
+int checkChannelBoundary() {
+    auto name = uniqueChannel();
+    Handle mapping(CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Block), name.c_str()));
+    try {
+        Channel orphan(name, false);
+        return 60;
+    } catch (const std::runtime_error&) {
+        return 0;
+    }
+}
+
+int checkSnapshotBoundaries() {
+    FakePlugin plugin;
+    Counter warning{};
+    // Path-traversal IDs must not fail or touch disk.
+    for (auto badId : {L"../evil", L"a\\b"}) {
+        Snapshot bad(badId, &plugin, &plugin, &warning);
+        if (!bad.restore() || bad.save()) return 61;
+    }
+    auto id = newGuidString();
+    auto dir = executableDir() / L"PluginState";
+    auto file = dir / (id + L".bin");
+    auto bak = std::filesystem::path(file.wstring() + L".bak");
+    std::filesystem::create_directories(dir);
+    auto cleanup = [&] {
+        std::error_code ec;
+        std::filesystem::remove(file, ec);
+        std::filesystem::remove(bak, ec);
+    };
+    {
+        // Truncated snapshot (< 12 bytes) fails cleanly.
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out << "VMS2";
+    }
+    {
+        Snapshot s(id, &plugin, &plugin, &warning);
+        if (s.restore() || LONG(warning) != 3) { cleanup(); return 62; }
+    }
+    {
+        // Oversized header must not allocate or OOM.
+        snapshot::Header h{snapshot::currentVersion, snapshot::partLimit + 1, 0};
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(&h), sizeof h);
+    }
+    {
+        Snapshot s(id, &plugin, &plugin, &warning);
+        if (s.restore() || LONG(warning) != 3) { cleanup(); return 63; }
+    }
+    {
+        // Corrupted primary with valid backup restores backup and sets warning=1.
+        snapshot::Header h{snapshot::currentVersion, 4, 0};
+        const unsigned char payload[4]{1, 2, 3, 4};
+        auto hash = snapshot::fnv1a(snapshot::fnv1aSeed, &h, sizeof h);
+        hash = snapshot::fnv1a(hash, payload, sizeof payload);
+        std::ofstream out(bak, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(&h), sizeof h);
+        out.write(reinterpret_cast<const char*>(payload), sizeof payload);
+        out.write(reinterpret_cast<const char*>(&hash), sizeof hash);
+    }
+    {
+        Snapshot s(id, &plugin, &plugin, &warning);
+        if (!s.restore() || LONG(warning) != 1) { cleanup(); return 64; }
+    }
+    cleanup();
+    return 0;
+}
 }
 
 int wmain() {
@@ -243,6 +316,8 @@ int wmain() {
     if (!rc) rc = checkZeroSampleRejected();
     if (!rc) rc = checkLiveCloseNoSilence();
     if (!rc) rc = checkStandbyEditFlushes();
+    if (!rc) rc = checkChannelBoundary();
+    if (!rc) rc = checkSnapshotBoundaries();
     CoUninitialize();
     return rc;
 }

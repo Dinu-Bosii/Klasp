@@ -2,7 +2,9 @@
 #include "ipc/handle.hpp"
 #include "ipc/shared_word.hpp"
 #include "config/parameters.hpp"
+#include <algorithm>
 #include <bit>
+#include <climits>
 #include <iterator>
 
 namespace vstmic {
@@ -64,7 +66,7 @@ struct State {
         Counter processed, offline, noBudget, pending, failures, latency;
         // Zero means absent. The sign distinguishes measured from reported delay.
         void publishLatency(unsigned frames, bool measured) {
-            LONG value = LONG(frames + 1);
+            LONG value = LONG(std::min(frames, unsigned(INT_MAX - 1)) + 1);
             latency = measured ? value : -value;
         }
         struct Delay { bool present; unsigned frames; bool measured; };

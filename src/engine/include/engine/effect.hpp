@@ -101,7 +101,10 @@ public:
         auto h = static_cast<HWND>(LongToHandle(editor()));
         return h && IsWindowVisible(h) != FALSE;
     }
-    unsigned latency() const { return unsigned(LONG(ipc.block->latency)); }
+    unsigned latency() const {
+        LONG v = LONG(ipc.block->latency);
+        return v > 0 ? unsigned(v) : 0u;
+    }
     unsigned parameterRevision() const { return unsigned(LONG(ipc.block->parameterRevision)); }
     unsigned revision() const { return unsigned(LONG(ipc.block->latencyRevision)); }
 

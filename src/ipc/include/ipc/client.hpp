@@ -1,6 +1,7 @@
 #pragma once
 #include "ipc/control.hpp"
 #include "ipc/messages.hpp"
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -33,7 +34,8 @@ public:
         return (side == Gain::input ? state().inputGain : state().outputGain) / 10.;
     }
     void setGain(Gain side, double db) {
-        if (!mapping || state().test) return;
+        if (!mapping || state().test || !std::isfinite(db)) return;
+        db = std::clamp(db, -60.0, 18.0);
         auto& value = side == Gain::input ? state().inputGain : state().outputGain;
         value = LONG(std::lround(db * 10));
     }

@@ -34,6 +34,7 @@ void readParams(json::JsonObject const& json, Settings& s) {
 void validateSession(const Session& s) {
     for (auto db : {s.inputGain, s.outputGain})
         if (!(db >= -60 && db <= 18)) throw std::runtime_error("Invalid gain");
+    if (s.stages.size() > 256) throw std::runtime_error("Too many stages in VSTMic.json");
     for (size_t i = 0; i < s.stages.size(); ++i) {
         const auto& stage = s.stages[i];
         if (stage.kind == L"vst3") {
@@ -77,7 +78,9 @@ Session parseSettings(std::string_view text) {
         if (obj.HasKey(L"outputGain")) s.outputGain = obj.GetNamedNumber(L"outputGain");
         s.input = obj.GetNamedString(L"input");
         s.output = obj.GetNamedString(L"output");
-        for (auto value : obj.GetNamedArray(L"chain")) {
+        auto chain = obj.GetNamedArray(L"chain");
+        if (chain.Size() > 256) throw std::runtime_error("Too many stages in VSTMic.json");
+        for (auto value : chain) {
             auto entry = value.GetObject();
             Stage stage{std::wstring(entry.GetNamedString(L"type")), {}};
             stage.enabled = entry.GetNamedBoolean(L"enabled", true);
@@ -340,6 +343,7 @@ Preset parsePreset(std::string_view text) {
                 std::filesystem::path file(plugin);
                 if (plugin.empty() || file.filename().wstring() != plugin ||
                     _wcsicmp(file.extension().c_str(), L".vst3") ||
+                    file.stem().empty() || file.stem() == L"." || file.stem() == L".." ||
                     plugin.find_first_of(L"\"/\\:") != std::wstring::npos)
                     throw std::runtime_error("Invalid VST3 plugin name");
                 item.stage.path = std::move(plugin);

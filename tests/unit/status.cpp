@@ -18,6 +18,15 @@ int wmain(int argc, wchar_t** argv) {
     State sample{};
     auto& plugin = sample.plugins[2];
     plugin.publishLatency(2400, false);
+    {
+        State::PluginStats overflow{};
+        overflow.publishLatency(UINT_MAX, true);
+        auto d = overflow.readLatency();
+        if (!d.present || !d.measured || d.frames == 0) return 62;
+        overflow.publishLatency(0x7FFFFFFFu, false);
+        d = overflow.readLatency();
+        if (!d.present || d.measured || d.frames == 0) return 62;
+    }
     auto& meter = sample.stage[2];
     meter.initialize(8, true);
     if (meter.setEnabled(7, false) || !meter.enabled() ||

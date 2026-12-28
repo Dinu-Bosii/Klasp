@@ -71,6 +71,18 @@ class Snapshot {
             (hadController && !h.controllerBytes)) return false;
         std::filesystem::create_directories(file.parent_path());
         auto temp = file.wstring() + L".tmp";
+        auto backupStaging = file.wstring() + L".bak.tmp";
+        struct TempCleanup {
+            const std::wstring& a;
+            const std::wstring& b;
+            bool done = false;
+            ~TempCleanup() {
+                if (done) return;
+                std::error_code ec;
+                std::filesystem::remove(a, ec);
+                std::filesystem::remove(b, ec);
+            }
+        } cleanup{temp, backupStaging};
         std::ofstream out(std::filesystem::path(temp), std::ios::binary | std::ios::trunc);
         auto hash = checksum(2166136261u, &h, sizeof h);
         out.write(reinterpret_cast<const char*>(&h), sizeof h);
@@ -87,11 +99,11 @@ class Snapshot {
         constexpr DWORD flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
         if (!backupUsed && std::filesystem::exists(file)) {
             auto backup = file.wstring() + L".bak";
-            auto staging = backup + L".tmp";
-            if (!CopyFileW(file.c_str(), staging.c_str(), FALSE) ||
-                !MoveFileExW(staging.c_str(), backup.c_str(), flags)) return false;
+            if (!CopyFileW(file.c_str(), backupStaging.c_str(), FALSE) ||
+                !MoveFileExW(backupStaging.c_str(), backup.c_str(), flags)) return false;
         }
         if (!MoveFileExW(temp.c_str(), file.c_str(), flags)) return false;
+        cleanup.done = true;
         hadProcessor = h.processorBytes != 0;
         hadController = h.controllerBytes != 0;
         backupUsed = false;

@@ -140,6 +140,8 @@ int main() {
         R"({"format":"vstmic-preset","version":1,"chain":[{"type":"vst3","plugin":"C:\\evil.vst3"}]})",
         R"({"format":"vstmic-preset","version":1,"chain":[{"type":"vst3","plugin":"a.vst3","state":"!!!"}]})",
         R"({"format":"vstmic-preset","version":1,"chain":[{"type":"vst3","plugin":"a.vst3","state":"AAAA"}]})",
+        R"({"format":"vstmic-preset","version":1,"chain":[{"type":"vst3","plugin":".vst3"}]})",
+        R"({"format":"vstmic-preset","version":1,"chain":[{"type":"vst3","plugin":"..vst3"}]})",
         R"({"format":"vstmic-preset","version":1,"inputGain":99,"chain":[]})"}) {
         try { parsePreset(bad); return 22; }
         catch (const std::runtime_error&) {}
@@ -162,5 +164,20 @@ int main() {
     }
     try { readSettings(sizePath); std::filesystem::remove(sizePath); return 25; }
     catch (const std::runtime_error&) { std::filesystem::remove(sizePath); }
+    // Accept 256 stages and reject 257 stages in VSTMic.json.
+    {
+        auto makeChain = [](size_t count) {
+            std::string json = R"({"input":"","output":"","chain":[)";
+            for (size_t i = 0; i < count; ++i) {
+                if (i) json += ',';
+                json += R"({"type":"highpass"})";
+            }
+            json += "]}";
+            return json;
+        };
+        if (parseSettings(makeChain(256)).stages.size() != 256) return 28;
+        try { parseSettings(makeChain(257)); return 28; }
+        catch (const std::runtime_error&) {}
+    }
     return 0;
 }
