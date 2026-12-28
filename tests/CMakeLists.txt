@@ -7,6 +7,11 @@ target_link_libraries(recovery_test PRIVATE vstmic_options vstmic_engine ole32)
 add_test(NAME plugin.recovery COMMAND recovery_test)
 set_tests_properties(plugin.recovery PROPERTIES TIMEOUT 20)
 
+add_executable(worker_test reliability/worker.cpp)
+target_link_libraries(worker_test PRIVATE vstmic_options vstmic_plugin vstmic_platform avrt vst3_loader user32)
+add_test(NAME plugin.worker COMMAND worker_test)
+set_tests_properties(plugin.worker PROPERTIES TIMEOUT 15)
+
 # Never touch a real audio endpoint during the default test run.
 add_executable(cable_test manual/cable.cpp)
 target_link_libraries(cable_test PRIVATE vstmic_options vstmic_platform avrt ole32 uuid)

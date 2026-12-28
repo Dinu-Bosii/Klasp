@@ -332,6 +332,18 @@ int wmain(int argc, wchar_t** argv) {
         // The worker must receive a final flush even after the last packet timed out.
         if (WaitForSingleObject(stopped.value, 0) != WAIT_OBJECT_0) return 79;
     }
+    {
+        // Rapid disable -> re-enable while in retry backoff must wake waitRetry() immediately.
+        Effect retry(L"missing-retry-wake.vst3", L"recovery_test.exe");
+        auto waitStart = GetTickCount64();
+        while (retry.loading() && GetTickCount64() - waitStart < 1000) Sleep(10);
+        float packet[960]{};
+        retry.process(packet, 480, 10, false);
+        retry.process(packet, 480, 10, true);
+        auto wakeStart = GetTickCount64();
+        while (retry.loading() && GetTickCount64() - wakeStart < 800) Sleep(10);
+        if (retry.loading()) return 80;
+    }
     auto before = GetTickCount64();
     {
         Effect slow(L"slow", L"recovery_test.exe");

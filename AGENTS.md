@@ -74,4 +74,4 @@ ctest --preset release
 | New chains start empty with no preselected devices | `repo.checks` (`empty-defaults`), `config.settings` |
 | No aborting `swprintf_s` or duplicated Win32 path/dialog/env helpers | `src/ipc/include/ipc/winutil.hpp`, `src/ui/view.hpp`, `repo.checks` (`no-aborting-swprintf`, `single-win32-helpers`) |
 | Oversized or malformed settings/presets are rejected without losing valid backups | `config.settings`, `ui.settings` |
-| Live toggles, warm standby, and independent retry/bypass work without restarting healthy stages | `plugin.recovery`, `engine.chain`, `ui.settings` |
+| Live toggles, warm standby, and independent retry/bypass work without restarting healthy stages | `plugin.recovery`, `plugin.worker`, `engine.chain`, `ui.settings` |

@@ -128,9 +128,9 @@ class Effect {
     std::atomic<Run> run;
 
     // Loading or resuming must never overwrite a concurrent disable.
-    void finishStart(bool ready) {
+    bool finishStart(bool ready) {
         Run expected = Run::starting;
-        run.compare_exchange_strong(expected, ready ? Run::online : Run::offline);
+        return run.compare_exchange_strong(expected, ready ? Run::online : Run::offline);
     }
     bool enabled() const { return run.load() != Run::disabled; }
     bool online() const { return run.load() == Run::online; }
@@ -216,7 +216,7 @@ class Effect {
     }
 
     bool waitRetry(DWORD delayMs) {
-        if (!enabled()) return true;
+        if (run.load() != Run::offline) return true;
         HANDLE events[]{cancel.value, stateChanged.value};
         auto start = GetTickCount64();
         for (;;) {
@@ -224,7 +224,7 @@ class Effect {
             if (elapsed >= delayMs) return true;
             auto result = WaitForMultipleObjects(2, events, FALSE, DWORD(delayMs - elapsed));
             if (result == WAIT_OBJECT_0) return false;
-            if (result == WAIT_OBJECT_0 + 1 && !enabled())
+            if (result == WAIT_OBJECT_0 + 1 && run.load() != Run::offline)
                 return true;
         }
     }
@@ -283,9 +283,13 @@ public:
                         resetWorker();
                         started = load();
                     }
-                    finishStart(started);
+                    const bool active = finishStart(started);
                     SetEvent(initialized.value);
                     if (started) {
+                        if (!active) {
+                            if (!waitWhileDisabled()) return;
+                            continue;
+                        }
                         auto since = GetTickCount64();
                         auto result = waitForFailure();
                         if (result == WaitResult::cancelled) return;

@@ -305,3 +305,9 @@ foreach ($case in '1','2a','3','4','5') { & "$probe/2/measured.exe" $case }
 ```
 
 The synthetic editor probes are outside CTest. Real plugin compatibility with zero-sample parameter delivery and audible transitions on live hardware remain unverified. A worker that cannot drain within 100 ms or exit within the overall 500 ms teardown budget can still lose its latest unsaved edit.
+
+### Follow-up: Independent review fixes and `plugin.worker` CTest
+
+- **`src/plugin/include/plugin/editor.hpp` & `src/plugin/include/plugin/serve.hpp`:** Tracked `lastPacketAt` so `Editor::saveWhenApplied()` only requests a 64-sample standby flush after 50 ms of packet inactivity (preventing silent samples from being injected during live streaming). Extracted `serve()` into `src/plugin/include/plugin/serve.hpp` with a VST3-spec 0-sample pre-reactivation flush (`numInputs = numOutputs = 0`, non-fatal on plugin rejection) and an RAII `Cleanup` guard that runs `editor.shutdown()` and `setActive(false)` even if reactivation throws.
+- **`src/engine/include/engine/effect.hpp`:** Updated `Effect::waitRetry()` to wake whenever `run.load() != Run::offline` (not only `!enabled()`), preventing rapid disable → re-enable from leaving a stage stuck in `loading()` through retry backoff. Simplified `finishStart()` to return `bool` so a disable during load transitions directly to `waitWhileDisabled()`.
+- **Permanent CTest coverage (`plugin.worker`, `plugin.recovery`):** Added `tests/reliability/worker.cpp` covering reactivation exception unwind + controller detach, split `kLatencyChanged` 0-sample flush, non-fatal 0-sample rejection, live-stream edit + close (no silent injection), and standby edit flush. Added a `waitRetry()` wake check in `tests/reliability/recovery.cpp`.

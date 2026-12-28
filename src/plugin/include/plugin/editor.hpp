@@ -21,6 +21,7 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
     bool restoring = false;
     std::atomic<bool> latencyChanged{false};
     std::atomic<unsigned> submitted{0}, applied{0};
+    std::atomic<ULONGLONG> lastPacketAt{0};
     IEditController* controller;
     IPtr<IPlugView> view;
     HWND hwnd{};
@@ -28,12 +29,15 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
 
     void saveWhenApplied() {
         KillTimer(hwnd, 1);
-        if (submitted.load() == applied.load()) snapshot.save();
-        else {
-            // Standby has no regular audio packets to deliver queued edits.
-            SetEvent(flush.value);
-            SetTimer(hwnd, 1, 50, nullptr);
+        if (submitted.load() == applied.load()) {
+            snapshot.save();
+            return;
         }
+        // During active streaming, the next audio packet delivers the edit.
+        // Only request a standby silent flush once packets have been idle.
+        if (GetTickCount64() - lastPacketAt.load(std::memory_order_relaxed) >= 50)
+            SetEvent(flush.value);
+        SetTimer(hwnd, 1, 50, nullptr);
     }
     static LRESULT CALLBACK dispatch(HWND window, UINT msg, WPARAM w, LPARAM l) {
         auto self = reinterpret_cast<Editor*>(GetWindowLongPtrW(window, GWLP_USERDATA));
@@ -114,6 +118,7 @@ public:
     ParameterChangeTransfer changes{4096};
     unsigned pendingRevision() const { return submitted.load(); }
     void markApplied(unsigned revision) { applied.store(revision); }
+    void noteAudioPacket() { lastPacketAt.store(GetTickCount64(), std::memory_order_relaxed); }
     Editor(IEditController* ctrl, const std::wstring& title, Snapshot& state,
            Counter* opening = nullptr, Counter* revision = nullptr)
         : snapshot(state), busy(opening), activity(revision), controller(ctrl) {
