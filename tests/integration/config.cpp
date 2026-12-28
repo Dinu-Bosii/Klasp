@@ -88,8 +88,8 @@ int main() {
     std::ofstream(std::filesystem::path(path.wstring() + L".bak.tmp"), std::ios::binary | std::ios::trunc) << "{partial";
     if (loadSettings(path).input != L"A") return 29;
     saveSettings(path, second);
-    saveSettings(path, second);
     if (readSettings(path).input != L"C" ||
+        readSettings(path.wstring() + L".bak").input != L"A" ||
         std::filesystem::exists(path.wstring() + L".tmp") ||
         std::filesystem::exists(path.wstring() + L".bak.tmp")) return 30;
     std::filesystem::remove(path);

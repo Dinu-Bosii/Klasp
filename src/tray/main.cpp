@@ -133,6 +133,7 @@ class Tray {
     unsigned reconcileTicks = 0;
     LONG heartbeat = 0;
     unsigned idleTicks = 0;
+    unsigned testTicks = 0;
     EngineRetry recovery;
     DeviceAlert deviceAlert;
     bool paused = false;
@@ -329,10 +330,11 @@ class Tray {
         else recovery.progress(GetTickCount64());
         if (testing) {
             // The test flag forces silence independently of both user controls.
-            if (heartbeat > 500) PostQuitMessage(state.faults ? 3 : 0);
+            // Step once per healthy 1 s tick so low-latency render periods cannot skip phases.
+            if (++testTicks > 5) PostQuitMessage(state.faults ? 3 : 0);
             else {
-                state.mute = heartbeat < 200;
-                state.bypass = heartbeat >= 100 && heartbeat < 300;
+                state.mute = testTicks < 2;
+                state.bypass = testTicks >= 1 && testTicks < 3;
             }
         }
         update();
