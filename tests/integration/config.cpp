@@ -82,6 +82,16 @@ int main() {
         std::ifstream invalid(std::filesystem::path(path.wstring() + L".invalid"), std::ios::binary);
         if (invalid.get() != '{' || invalid.get() != EOF) return 19;
     }
+    // Leftover .tmp/.bak.tmp from a hard-killed save must not break load or the next save.
+    saveSettings(path, first);
+    std::ofstream(std::filesystem::path(path.wstring() + L".tmp"), std::ios::binary | std::ios::trunc) << "{partial";
+    std::ofstream(std::filesystem::path(path.wstring() + L".bak.tmp"), std::ios::binary | std::ios::trunc) << "{partial";
+    if (loadSettings(path).input != L"A") return 29;
+    saveSettings(path, second);
+    saveSettings(path, second);
+    if (readSettings(path).input != L"C" ||
+        std::filesystem::exists(path.wstring() + L".tmp") ||
+        std::filesystem::exists(path.wstring() + L".bak.tmp")) return 30;
     std::filesystem::remove(path);
     std::filesystem::remove(path.wstring() + L".bak");
     std::filesystem::remove(path.wstring() + L".invalid");

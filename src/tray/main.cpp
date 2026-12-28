@@ -480,7 +480,10 @@ public:
     }
 
     LRESULT handle(UINT msg, WPARAM w, LPARAM l) {
-        if (msg == explorerStarted) Shell_NotifyIconW(NIM_ADD, &icon);
+        if (msg == explorerStarted) {
+            if (!Shell_NotifyIconW(NIM_ADD, &icon))
+                Shell_NotifyIconW(NIM_MODIFY, &icon);
+        }
         else if (msg == WM_HOTKEY && hotkeys) {
             if (w == settings) openSettings();
             if (w == mute) state.mute.toggle();

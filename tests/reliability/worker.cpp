@@ -300,8 +300,14 @@ int checkSnapshotBoundaries() {
         out.write(reinterpret_cast<const char*>(&hash), sizeof hash);
     }
     {
+        // Leftover .tmp/.bak.tmp from a hard-killed save must be ignored by restore().
+        std::ofstream(std::filesystem::path(file.wstring() + L".tmp"), std::ios::binary | std::ios::trunc) << "partial";
+        std::ofstream(std::filesystem::path(file.wstring() + L".bak.tmp"), std::ios::binary | std::ios::trunc) << "partial";
         Snapshot s(id, &plugin, &plugin, &warning);
         if (!s.restore() || LONG(warning) != 1) { cleanup(); return 64; }
+        std::error_code ec;
+        std::filesystem::remove(file.wstring() + L".tmp", ec);
+        std::filesystem::remove(file.wstring() + L".bak.tmp", ec);
     }
     cleanup();
     return 0;
