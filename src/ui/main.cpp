@@ -73,6 +73,8 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
             window.Content(root);
             window.ExtendsContentIntoTitleBar(true);
             window.SetTitleBar(view.get<Grid>(L"Header"));
+            window.AppWindow().TitleBar().PreferredHeightOption(
+                winrt::Microsoft::UI::Windowing::TitleBarHeightOption::Tall);
             window.SystemBackdrop(Media::MicaBackdrop());
             window.AppWindow().Resize({910, 826});
             HWND h{};

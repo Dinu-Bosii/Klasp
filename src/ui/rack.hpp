@@ -336,6 +336,8 @@ struct Rack {
             name.Text(caption);
             wireGrip(row.FindName(L"Grip").as<Grid>(), i);
             auto power = row.FindName(L"Power").as<Primitives::ToggleButton>();
+            Automation::AutomationProperties::SetName(power, L"Enable " + caption);
+            Automation::AutomationProperties::SetName(row.FindName(L"More").as<Button>(), caption + L" settings");
             auto light = row.FindName(L"Light").as<Border>();
             power.IsChecked(s.enabled);
             auto paint = [this, light, name](bool enabled) {

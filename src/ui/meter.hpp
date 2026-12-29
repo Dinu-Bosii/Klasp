@@ -62,6 +62,8 @@ struct StageMeter {
             label.FontSize(11);
             label.Foreground(ink);
             label.Text(std::to_wstring(db));
+            Automation::AutomationProperties::SetAccessibilityView(
+                label, Automation::Peers::AccessibilityView::Raw);
             origin.Children().Append(label);
             if (i % 12) {
                 track.SizeChanged([label](auto const&, SizeChangedEventArgs const& args) {

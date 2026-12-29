@@ -7,7 +7,7 @@
             <ColumnDefinition/><ColumnDefinition Width="42"/>
         </Grid.ColumnDefinitions>
         <Grid x:Name="Grip" Background="Transparent" Height="42" ManipulationMode="None"
-              ToolTipService.ToolTip="Drag to reorder" AutomationProperties.Name="Drag to reorder">
+              ToolTipService.ToolTip="Drag to reorder" AutomationProperties.AccessibilityView="Raw">
             <Canvas Width="12" Height="20" IsHitTestVisible="False">
                 <Ellipse Canvas.Left="0" Canvas.Top="0" Width="4" Height="4" Fill="#959698"/>
                 <Ellipse Canvas.Left="8" Canvas.Top="0" Width="4" Height="4" Fill="#959698"/>
@@ -44,5 +44,5 @@
             <FontIcon FontSize="19" Glyph="&#xE712;"/>
         </Button>
     </Grid>
-    <StackPanel x:Name="Params" Spacing="8" Padding="10,0,10,12" Visibility="Collapsed"/>
+    <StackPanel x:Name="Params" Spacing="8" Padding="44,2,12,12" Visibility="Collapsed"/>
 </StackPanel>

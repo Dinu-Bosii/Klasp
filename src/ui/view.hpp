@@ -26,6 +26,8 @@
 #include <winrt/Windows.UI.h>
 #include <winrt/Microsoft.UI.Xaml.Markup.h>
 #include <winrt/Microsoft.UI.Xaml.XamlTypeInfo.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 
 using namespace winrt;
 using namespace winrt::Microsoft::UI::Xaml;

@@ -5,6 +5,10 @@
         <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#18191B"/>
         <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF873C"/>
         <FontFamily x:Key="ContentControlThemeFontFamily">Bahnschrift</FontFamily>
+        <DataTemplate x:Key="DeviceItemTemplate">
+            <TextBlock Text="{Binding}" FontFamily="Bahnschrift" TextTrimming="CharacterEllipsis"
+                       TextWrapping="NoWrap" VerticalAlignment="Center"/>
+        </DataTemplate>
         <ControlTemplate x:Key="GainFader" TargetType="Slider">
             <Grid x:Name="SliderContainer" Height="28" Background="Transparent">
                 <Grid x:Name="HorizontalTemplate">
@@ -31,7 +35,7 @@
         </ControlTemplate>
     </Grid.Resources>
     <Grid.RowDefinitions>
-        <RowDefinition Height="52"/><RowDefinition/><RowDefinition Height="48"/>
+        <RowDefinition Height="48"/><RowDefinition/><RowDefinition Height="48"/>
     </Grid.RowDefinitions>
     <Grid x:Name="Header" Background="#222327" BorderThickness="0,0,0,1" BorderBrush="#343538">
         <StackPanel Margin="24,0" Spacing="12" Orientation="Horizontal" VerticalAlignment="Center">
@@ -81,6 +85,7 @@
                     </Grid>
                     <Grid>
                         <ComboBox FontFamily="Bahnschrift" x:Name="MicDevice" PlaceholderText="Select input" AutomationProperties.Name="Input device"
+                                  ItemTemplate="{StaticResource DeviceItemTemplate}"
                                   HorizontalAlignment="Stretch" Height="42" Padding="30,2,32,0" VerticalContentAlignment="Center"
                                   Background="#303133" BorderThickness="0" CornerRadius="6"/>
                         <FontIcon Glyph="&#xE720;" FontSize="14" Foreground="#CCCCCE" Margin="10,0,0,0"
@@ -97,8 +102,8 @@
                     <Slider x:Name="MicGain" Margin="4,0,4,0" Template="{StaticResource GainFader}" IsDoubleTapEnabled="True" Minimum="-60" Maximum="18" Value="0" StepFrequency="0.5"
                             SmallChange="0.5" LargeChange="3" IsThumbToolTipEnabled="False" AutomationProperties.Name="Input gain"/>
                     <Grid Margin="4,-5,4,0" IsHitTestVisible="False">
-                        <TextBlock x:Name="MicGainText" FontFamily="Bahnschrift" FontSize="12" Width="62"
-                                   TextAlignment="Center" HorizontalAlignment="Left" Foreground="#FFAC76"/>
+                        <TextBlock x:Name="MicGainText" FontFamily="Bahnschrift" FontSize="12"
+                                   HorizontalAlignment="Left" Foreground="#FFAC76"/>
                     </Grid>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Background="#242527" Padding="12" CornerRadius="8"
@@ -113,6 +118,7 @@
                     </Grid>
                     <Grid>
                         <ComboBox FontFamily="Bahnschrift" x:Name="CableDevice" PlaceholderText="Select output" AutomationProperties.Name="Output device"
+                                  ItemTemplate="{StaticResource DeviceItemTemplate}"
                                   HorizontalAlignment="Stretch" Height="42" Padding="30,2,32,0" VerticalContentAlignment="Center"
                                   Background="#303133" BorderThickness="0" CornerRadius="6"/>
                         <FontIcon Glyph="&#xE7F6;" FontSize="14" Foreground="#CCCCCE" Margin="10,0,0,0"
@@ -129,8 +135,8 @@
                     <Slider x:Name="CableGain" Margin="4,0,4,0" Template="{StaticResource GainFader}" IsDoubleTapEnabled="True" Minimum="-60" Maximum="18" Value="0" StepFrequency="0.5"
                             SmallChange="0.5" LargeChange="3" IsThumbToolTipEnabled="False" AutomationProperties.Name="Output gain"/>
                     <Grid Margin="4,-5,4,0" IsHitTestVisible="False">
-                        <TextBlock x:Name="CableGainText" FontFamily="Bahnschrift" FontSize="12" Width="62"
-                                   TextAlignment="Center" HorizontalAlignment="Left" Foreground="#FFAC76"/>
+                        <TextBlock x:Name="CableGainText" FontFamily="Bahnschrift" FontSize="12"
+                                   HorizontalAlignment="Left" Foreground="#FFAC76"/>
                     </Grid>
                 </StackPanel>
             </Grid>
@@ -141,25 +147,35 @@
                             AutomationProperties.Name="Import or export configuration" ToolTipService.ToolTip="Import or export configuration">
                         <FontIcon Glyph="&#xE712;" FontSize="17" Foreground="#CCCCCE"/>
                     </Button>
-                    <Button FontFamily="Bahnschrift" x:Name="Add" Content="+  Add Plugin"
-                            Background="#FF9148" Foreground="#1B1C1F" Padding="16,8" CornerRadius="7"/>
+                    <Button x:Name="Add" AutomationProperties.Name="Add Plugin"
+                            Background="#FF9148" Foreground="#1B1C1F" Height="34" Padding="14,0"
+                            VerticalContentAlignment="Center" CornerRadius="7">
+                        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                            <Grid Width="10" Height="10" VerticalAlignment="Center">
+                                <Rectangle Width="10" Height="2" Fill="#1B1C1F" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                <Rectangle Width="2" Height="10" Fill="#1B1C1F" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                            </Grid>
+                            <TextBlock FontFamily="Bahnschrift" FontWeight="SemiBold" Text="Add Plugin"
+                                       Foreground="#1B1C1F" TextLineBounds="Tight" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Grid>
             <StackPanel x:Name="Rows" Spacing="6"/>
         </StackPanel>
     </ScrollViewer>
-    <Grid Grid.Row="2" Background="#151619" Padding="24,0" ColumnSpacing="16">
+    <Grid Grid.Row="2" Background="#151619" Padding="24,0">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <Border x:Name="Indicator" Height="10" Width="10" CornerRadius="5" VerticalAlignment="Center"/>
-        <TextBlock Grid.Column="1" FontFamily="Bahnschrift" x:Name="Status" TextTrimming="CharacterEllipsis" Foreground="#E8E8EA" TextLineBounds="Tight" VerticalAlignment="Center"/>
-        <Button Grid.Column="2" x:Name="FooterToggle" Background="Transparent" BorderThickness="0" Padding="0,4"
+        <TextBlock Grid.Column="1" FontFamily="Bahnschrift" x:Name="Status" Margin="16,0,16,0" TextTrimming="CharacterEllipsis" Foreground="#E8E8EA" TextLineBounds="Tight" VerticalAlignment="Center"/>
+        <Button Grid.Column="2" x:Name="FooterToggle" Background="Transparent" BorderThickness="0" Padding="8,4" Margin="-8,0"
                 VerticalAlignment="Center" AutomationProperties.Name="Toggle audio format and live metrics">
             <TextBlock x:Name="FooterInfo" FontFamily="Bahnschrift" TextLineBounds="Tight" VerticalAlignment="Center"
                        Foreground="#BABCC1" Text="WASAPI   /   48 kHz   /   Stereo"/>
         </Button>
-        <Button Grid.Column="3" x:Name="Apply" Visibility="Collapsed" FontFamily="Bahnschrift" Width="134" IsEnabled="False" Content="Save changes" Background="#FF873C" Foreground="#17181A">
+        <Button Grid.Column="3" x:Name="Apply" Visibility="Collapsed" Margin="16,0,0,0" FontFamily="Bahnschrift" Width="134" IsEnabled="False" Content="Save changes" Background="#FF873C" Foreground="#17181A">
             <Button.Resources>
                 <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#333438"/>
                 <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="#95969C"/>

@@ -445,9 +445,11 @@ struct SettingsView : View {
         auto value = get<TextBlock>(label);
         _snwprintf_s(text, _TRUNCATE, L"%+.1f dB", gainDb(control.Value()));
         value.Text(text);
+        value.Measure({200, 50});
+        double w = value.DesiredSize().Width;
         double fraction = (control.Value() - control.Minimum()) / (control.Maximum() - control.Minimum());
-        double left = 10 + fraction * (control.ActualWidth() - 20) - value.Width() / 2;
-        value.Margin({std::clamp(left, 0., std::max(0., control.ActualWidth() - value.Width())), 0, 0, 0});
+        double left = 10 + fraction * (control.ActualWidth() - 20) - w / 2;
+        value.Margin({std::clamp(left, 0., std::max(0., control.ActualWidth() - w)), 0, 0, 0});
     }
 
     void toggleFooterMode(bool persist = true) {
