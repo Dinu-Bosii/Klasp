@@ -27,7 +27,9 @@
             <Border x:Name="Light" Background="#FF9148" Width="15" Height="15" CornerRadius="8"/>
         </ToggleButton>
         <Grid Grid.Column="2" x:Name="TitleArea" Background="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-            <TextBlock FontFamily="Bahnschrift" x:Name="Title" FontSize="17" TextLineBounds="Tight" VerticalAlignment="Center" Margin="6,0,12,0" TextTrimming="CharacterEllipsis"/>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock FontFamily="Bahnschrift" x:Name="Title" FontSize="17" TextLineBounds="Tight" VerticalAlignment="Center" Margin="6,0,8,0" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Grid.Column="1" FontFamily="Bahnschrift" x:Name="MissingBadge" Text="Missing" FontSize="12" Foreground="#F6B15C" TextLineBounds="Tight" VerticalAlignment="Center" Margin="0,0,10,0" Visibility="Collapsed"/>
         </Grid>
         <Grid Grid.Column="3" Margin="0,0,6,0">
             <Grid x:Name="Meter" Height="30" VerticalAlignment="Center" ColumnSpacing="1" Background="Transparent" AutomationProperties.Name="Effect output level in dBFS">

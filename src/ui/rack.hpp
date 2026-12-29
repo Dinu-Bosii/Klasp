@@ -87,8 +87,10 @@ struct Rack {
                 TextBlock label;
                 label.FontFamily(Media::FontFamily(L"Bahnschrift"));
                 label.Text(hstring(f.label));
+                label.TextTrimming(TextTrimming::CharacterEllipsis);
                 label.TextLineBounds(TextLineBounds::Tight);
                 label.VerticalAlignment(VerticalAlignment::Center);
+                ToolTipService::SetToolTip(check, box_value(hstring(f.label)));
                 check.Content(label);
                 check.Padding({8, 0, 0, 0});
                 check.VerticalContentAlignment(VerticalAlignment::Center);
@@ -136,12 +138,16 @@ struct Rack {
     void showPicker() {
         discover();
         picker = Flyout();
+        picker.Placement(Primitives::FlyoutPlacementMode::BottomEdgeAlignedRight);
         StackPanel body;
         body.Width(310);
         body.Spacing(8);
         body.RequestedTheme(ElementTheme::Dark);
         TextBox search;
-        search.PlaceholderText(L"Search effects");
+        search.PlaceholderText(L"Search plugins");
+        search.FontFamily(Media::FontFamily(L"Bahnschrift"));
+        search.Resources().Insert(box_value(L"TextControlBorderBrushFocused"),
+                                  Media::SolidColorBrush(winrt::Windows::UI::Color{255, 255, 135, 60}));
         body.Children().Append(search);
         ScrollViewer scroll;
         scroll.MaxHeight(290);
@@ -150,6 +156,9 @@ struct Rack {
         body.Children().Append(scroll);
         auto filter = [this, results](hstring const& query) {
             results.Children().Clear();
+            Media::FontFamily font(L"Bahnschrift");
+            Media::SolidColorBrush tagBrush(winrt::Windows::UI::Color{255, 149, 150, 156});
+            Media::SolidColorBrush clearBrush(winrt::Windows::UI::Color{0, 0, 0, 0});
             for (size_t j = 0; j < catalog.size(); ++j) {
                 auto& item = catalog[j];
                 auto label = title(item);
@@ -157,8 +166,34 @@ struct Rack {
                                                         query.c_str(), -1, TRUE) < 0) continue;
                 Button choice;
                 choice.HorizontalAlignment(HorizontalAlignment::Stretch);
-                choice.HorizontalContentAlignment(HorizontalAlignment::Left);
-                choice.Content(box_value(hstring(label + (item.path.empty() ? L"   ·   Built-in" : L"   ·   VST3"))));
+                choice.HorizontalContentAlignment(HorizontalAlignment::Stretch);
+                choice.Background(clearBrush);
+                choice.BorderThickness({0, 0, 0, 0});
+                choice.Padding({10, 6, 10, 6});
+                Automation::AutomationProperties::SetName(choice, label);
+                Grid rowGrid;
+                ColumnDefinition nameCol;
+                nameCol.Width({1, GridUnitType::Star});
+                ColumnDefinition tagCol;
+                tagCol.Width({0, GridUnitType::Auto});
+                rowGrid.ColumnDefinitions().Append(nameCol);
+                rowGrid.ColumnDefinitions().Append(tagCol);
+                TextBlock nameText;
+                nameText.Text(label);
+                nameText.FontFamily(font);
+                nameText.TextTrimming(TextTrimming::CharacterEllipsis);
+                nameText.VerticalAlignment(VerticalAlignment::Center);
+                rowGrid.Children().Append(nameText);
+                TextBlock tagText;
+                tagText.Text(item.path.empty() ? L"Built-in" : L"VST3");
+                tagText.FontFamily(font);
+                tagText.FontSize(12);
+                tagText.Foreground(tagBrush);
+                tagText.Margin({12, 0, 0, 0});
+                tagText.VerticalAlignment(VerticalAlignment::Center);
+                Grid::SetColumn(tagText, 1);
+                rowGrid.Children().Append(tagText);
+                choice.Content(rowGrid);
                 if (!item.path.empty()) ToolTipService::SetToolTip(choice, box_value(hstring(item.path)));
                 choice.Click([this, j](auto&&, auto&&) {
                     picker.Hide();
@@ -168,28 +203,43 @@ struct Rack {
             }
             if (!results.Children().Size()) {
                 TextBlock empty;
-                empty.Text(L"No matching effects");
+                empty.FontFamily(font);
+                empty.Foreground(tagBrush);
+                empty.Text(L"No matching plugins");
                 results.Children().Append(empty);
             }
         };
         filter(L"");
+        search.TextChanged([filter](auto const& sender, auto&&) {
+            filter(sender.template as<TextBox>().Text());
+        });
+        Grid footer;
+        footer.ColumnSpacing(8);
+        for (int c = 0; c < 2; ++c) {
+            ColumnDefinition col;
+            col.Width({1, GridUnitType::Star});
+            footer.ColumnDefinitions().Append(col);
+        }
         Button rescan;
+        rescan.FontFamily(Media::FontFamily(L"Bahnschrift"));
+        rescan.HorizontalAlignment(HorizontalAlignment::Stretch);
         rescan.Content(box_value(L"Rescan plugins"));
         rescan.Click([this, filter, search](auto&&, auto&&) {
             discover();
             filter(search.Text());
         });
-        body.Children().Append(rescan);
-        search.TextChanged([filter](auto const& sender, auto&&) {
-            filter(sender.template as<TextBox>().Text());
-        });
+        footer.Children().Append(rescan);
         Button browse;
+        browse.FontFamily(Media::FontFamily(L"Bahnschrift"));
+        browse.HorizontalAlignment(HorizontalAlignment::Stretch);
         browse.Content(box_value(L"Browse for VST3…"));
         browse.Click([this](auto&&, auto&&) {
             picker.Hide();
             appendEffect(0, true);
         });
-        body.Children().Append(browse);
+        Grid::SetColumn(browse, 1);
+        footer.Children().Append(browse);
+        body.Children().Append(footer);
         picker.Content(body);
         picker.ShowAt(view.get<Button>(L"Add"));
     }
@@ -312,6 +362,14 @@ struct Rack {
     void rebuild() {
         endDrag(false);
         ensureBrushes();
+        std::vector<std::wstring> expandedIds;
+        for (size_t i = 0; i < rows.size() && i < stages.size(); ++i) {
+            if (!stages[i].id.empty() &&
+                rows[i].FindName(L"Params").as<StackPanel>().Visibility() == Visibility::Visible)
+                expandedIds.push_back(stages[i].id);
+        }
+        std::unordered_map<std::wstring, size_t> totals, seen;
+        for (auto& st : stages) ++totals[title(st)];
         editors.clear();
         editorEnabled.clear();
         view.needsCheck = true;
@@ -332,12 +390,15 @@ struct Rack {
             controls.emplace_back();
             toggles.emplace_back();
             auto caption = title(s);
+            auto accName = totals[caption] > 1
+                ? caption + L" (" + std::to_wstring(++seen[caption]) + L")"
+                : caption;
             auto name = row.FindName(L"Title").as<TextBlock>();
             name.Text(caption);
             wireGrip(row.FindName(L"Grip").as<Grid>(), i);
             auto power = row.FindName(L"Power").as<Primitives::ToggleButton>();
-            Automation::AutomationProperties::SetName(power, L"Enable " + caption);
-            Automation::AutomationProperties::SetName(row.FindName(L"More").as<Button>(), caption + L" settings");
+            Automation::AutomationProperties::SetName(power, L"Enable " + accName);
+            Automation::AutomationProperties::SetName(row.FindName(L"More").as<Button>(), accName + L" settings");
             auto light = row.FindName(L"Light").as<Border>();
             power.IsChecked(s.enabled);
             auto paint = [this, light, name](bool enabled) {
@@ -371,7 +432,7 @@ struct Rack {
                 std::error_code ec;
                 ToolTipService::SetToolTip(name, box_value(hstring(s.path)));
                 if (!std::filesystem::exists(s.path, ec)) {
-                    name.Text(caption + L" · missing");
+                    row.FindName(L"MissingBadge").as<TextBlock>().Visibility(Visibility::Visible);
                     addItem(L"Locate missing plugin…").Click([this, i](auto&&, auto&&) {
                         locate(i);
                     });
@@ -385,12 +446,20 @@ struct Rack {
                     panel.Visibility(open ? Visibility::Visible : Visibility::Collapsed);
                     edit.Text(open ? L"Hide settings" : L"Adjust settings");
                 };
+                if (!s.id.empty() && std::find(expandedIds.begin(), expandedIds.end(), s.id) != expandedIds.end()) {
+                    panel.Visibility(Visibility::Visible);
+                    edit.Text(L"Hide settings");
+                }
                 edit.Click([toggle](auto&&, auto&&) { toggle(); });
                 titleArea.Tapped([toggle](auto&&, Input::TappedRoutedEventArgs const& e) {
                     toggle();
                     e.Handled(true);
                 });
             }
+            if (i > 0)
+                addItem(L"Move up").Click([this, i](auto&&, auto&&) { relocate(i, i - 1); });
+            if (i + 1 < stages.size())
+                addItem(L"Move down").Click([this, i](auto&&, auto&&) { relocate(i, i + 1); });
             addItem(L"Reset to defaults").Click([this, i](auto&&, auto&&) {
                 if (stages.at(i).kind == L"vst3") {
                     if (onResetPlugin) onResetPlugin(liveIndex.at(i), stages.at(i).id);
@@ -398,6 +467,7 @@ struct Rack {
             });
             menu.Items().Append(MenuFlyoutSeparator());
             addItem(L"Remove").Click([this, i](auto&&, auto&&) { relocate(i, stages.size()); });
+            menu.Placement(Primitives::FlyoutPlacementMode::BottomEdgeAlignedRight);
             row.FindName(L"More").as<Button>().Flyout(menu);
             list.Children().Append(row);
         }

@@ -4,6 +4,7 @@
         <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#FF873C"/>
         <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#18191B"/>
         <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF873C"/>
+        <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#FF873C"/>
         <FontFamily x:Key="ContentControlThemeFontFamily">Bahnschrift</FontFamily>
         <DataTemplate x:Key="DeviceItemTemplate">
             <TextBlock Text="{Binding}" FontFamily="Bahnschrift" TextTrimming="CharacterEllipsis"
@@ -169,7 +170,7 @@
             <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <Border x:Name="Indicator" Height="10" Width="10" CornerRadius="5" VerticalAlignment="Center"/>
-        <TextBlock Grid.Column="1" FontFamily="Bahnschrift" x:Name="Status" Margin="16,0,16,0" TextTrimming="CharacterEllipsis" Foreground="#E8E8EA" TextLineBounds="Tight" VerticalAlignment="Center"/>
+        <TextBlock Grid.Column="1" FontFamily="Bahnschrift" x:Name="Status" Margin="16,0,16,0" TextTrimming="CharacterEllipsis" Foreground="#E8E8EA" TextLineBounds="Tight" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
         <Button Grid.Column="2" x:Name="FooterToggle" Background="Transparent" BorderThickness="0" Padding="8,4" Margin="-8,0"
                 VerticalAlignment="Center" AutomationProperties.Name="Toggle audio format and live metrics">
             <TextBlock x:Name="FooterInfo" FontFamily="Bahnschrift" TextLineBounds="Tight" VerticalAlignment="Center"

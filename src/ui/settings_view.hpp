@@ -418,6 +418,7 @@ struct SettingsView : View {
             });
             chainMenu.Items().Append(importItem);
             chainMenu.Items().Append(exportItem);
+            chainMenu.Placement(Primitives::FlyoutPlacementMode::BottomEdgeAlignedRight);
             get<Button>(L"ChainMenu").Flyout(chainMenu);
         }
         get<Button>(L"Apply").Click([this](auto&&, auto&&) { commit(destination); });
@@ -445,6 +446,7 @@ struct SettingsView : View {
         auto value = get<TextBlock>(label);
         _snwprintf_s(text, _TRUNCATE, L"%+.1f dB", gainDb(control.Value()));
         value.Text(text);
+        value.Margin({0, 0, 0, 0});
         value.Measure({200, 50});
         double w = value.DesiredSize().Width;
         double fraction = (control.Value() - control.Minimum()) / (control.Maximum() - control.Minimum());
@@ -568,7 +570,9 @@ struct SettingsView : View {
         }
         if (lastStatusText != status.text) {
             lastStatusText = status.text;
-            get<TextBlock>(L"Status").Text(status.text);
+            auto statusEl = get<TextBlock>(L"Status");
+            statusEl.Text(status.text);
+            ToolTipService::SetToolTip(statusEl, box_value(hstring(status.text)));
         }
         updateFooter();
     }

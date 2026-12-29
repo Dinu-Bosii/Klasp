@@ -76,10 +76,18 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
             window.AppWindow().TitleBar().PreferredHeightOption(
                 winrt::Microsoft::UI::Windowing::TitleBarHeightOption::Tall);
             window.SystemBackdrop(Media::MicaBackdrop());
-            window.AppWindow().Resize({910, 826});
             HWND h{};
             check_hresult(window.as<IWindowNative>()->get_WindowHandle(&h));
             view.hwnd = h;
+            UINT dpi = GetDpiForWindow(h);
+            int w = MulDiv(910, int(dpi ? dpi : 96), 96);
+            int ht = MulDiv(826, int(dpi ? dpi : 96), 96);
+            MONITORINFO mi{sizeof(mi)};
+            if (GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi)) {
+                w = std::min(w, int(mi.rcWork.right - mi.rcWork.left));
+                ht = std::min(ht, int(mi.rcWork.bottom - mi.rcWork.top));
+            }
+            window.AppWindow().Resize({w, ht});
             for (int kind : {ICON_SMALL, ICON_BIG}) {
                 int size = GetSystemMetricsForDpi(kind == ICON_SMALL ? SM_CXSMICON : SM_CXICON, GetDpiForWindow(h));
                 auto icon = LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101),

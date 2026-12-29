@@ -49,9 +49,9 @@ public:
 private:
     static constexpr COLORREF bgColor = RGB(0x1B, 0x1C, 0x1F);
     static constexpr COLORREF headerBgColor = RGB(0x22, 0x23, 0x27);
-    static constexpr COLORREF hoverBgColor = RGB(0x2D, 0x2E, 0x33);
-    static constexpr COLORREF hoverBorderColor = RGB(0x3D, 0x3E, 0x43);
-    static constexpr COLORREF checkedHoverBgColor = RGB(0x3D, 0x30, 0x27);
+    static constexpr COLORREF hoverBgColor = RGB(0x36, 0x38, 0x3E);
+    static constexpr COLORREF hoverBorderColor = RGB(0x56, 0x58, 0x60);
+    static constexpr COLORREF checkedHoverBgColor = RGB(0x4B, 0x39, 0x2C);
     static constexpr COLORREF separatorColor = RGB(0x34, 0x35, 0x38);
     static constexpr COLORREF textPrimary = RGB(0xE8, 0xE8, 0xEA);
     static constexpr COLORREF textSecondary = RGB(0xC3, 0xC4, 0xC9);
