@@ -2,6 +2,7 @@
 #include "tray/retry.hpp"
 #include "tray/alerts.hpp"
 #include "tray/diagnostics.hpp"
+#include "tray/menu.hpp"
 #include <string_view>
 
 // Use the actual named mapping in two processes, with independent writers.
@@ -15,6 +16,41 @@ static void exercise(vstmic::State& state) {
 
 int wmain(int argc, wchar_t** argv) {
     using namespace vstmic;
+    {
+        constexpr UINT openId = 5, muteId = 1, quitId = 4;
+        TrayMenu styled(96);
+        auto popup = styled.createPopup();
+        if (!popup) return 63;
+        styled.addHeader(popup, L"VSTMic", L"0.4.2", L"Live", 0x77d59b);
+        styled.addAction(popup, openId, L"&Open VSTMic", false, true, true, L'\uE8A7', 0, true);
+        SetMenuDefaultItem(popup, openId, FALSE);
+        styled.addAction(popup, muteId, L"&Mute microphone", true, false, true, L'\uE720', L'\uF781');
+        auto diag = styled.addSubmenu(popup, L"&Diagnostics", L'\uE9D9');
+        if (!diag) { DestroyMenu(popup); return 64; }
+        styled.addInfo(diag, L"Captured blocks    10");
+        styled.addSeparator(popup);
+        styled.addAction(popup, quitId, L"&Quit VSTMic", false, false, true, L'\uE7E8');
+        int count = GetMenuItemCount(popup);
+        if (count != 6) { DestroyMenu(popup); return 65; }
+        if (GetMenuDefaultItem(popup, FALSE, 0) != openId) { DestroyMenu(popup); return 66; }
+        if (GetMenuItemID(popup, count - 1) != quitId) { DestroyMenu(popup); return 67; }
+        if (!isHighContrast()) {
+            auto checkMeasure = [&](HMENU menu, int idx) {
+                MENUITEMINFOW info{sizeof(info)};
+                info.fMask = MIIM_DATA;
+                if (!GetMenuItemInfoW(menu, UINT(idx), TRUE, &info)) return false;
+                MEASUREITEMSTRUCT mis{};
+                mis.CtlType = ODT_MENU;
+                mis.itemData = info.dwItemData;
+                styled.measure(&mis);
+                return mis.itemWidth > 0 && mis.itemHeight > 0;
+            };
+            for (int i = 0; i < count; ++i)
+                if (!checkMeasure(popup, i)) { DestroyMenu(popup); return 68; }
+            if (!checkMeasure(diag, 0)) { DestroyMenu(popup); return 69; }
+        }
+        DestroyMenu(popup);
+    }
     State sample{};
     auto& plugin = sample.plugins[2];
     plugin.publishLatency(2400, false);

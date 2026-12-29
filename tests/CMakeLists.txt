@@ -46,7 +46,7 @@ add_test(NAME tray.relaunch COMMAND supervisor_test)
 set_tests_properties(tray.relaunch PROPERTIES TIMEOUT 20)
 
 add_executable(status_test unit/status.cpp)
-target_link_libraries(status_test PRIVATE vstmic_options vstmic_ipc vstmic_tray)
+target_link_libraries(status_test PRIVATE vstmic_options vstmic_ipc vstmic_tray user32 gdi32)
 add_test(NAME audio.status COMMAND status_test)
 
 add_executable(dsp_unit_test unit/dsp.cpp)

@@ -9,6 +9,7 @@
 #include "tray/alerts.hpp"
 #include "tray/icon.hpp"
 #include "tray/diagnostics.hpp"
+#include "tray/menu.hpp"
 #include "tray/retry.hpp"
 #include "tray/relaunch.hpp"
 #include "tray/shell.hpp"
@@ -21,7 +22,7 @@
 namespace {
 using namespace vstmic;
 constexpr UINT trayEvent = WM_APP + 1, devicesChanged = WM_APP + 2, showMenu = WM_APP + 3;
-enum Command { mute = 1, bypass, restart, quit, settings, startup, copyReport, shortcuts, refreshDevices };
+enum Command { mute = 1, bypass, restart, quit, settings, startup, copyReport, refreshDevices };
 
 const UINT explorerStarted = RegisterWindowMessageW(L"TaskbarCreated");
 
@@ -340,67 +341,42 @@ class Tray {
         update();
     }
 
-    static std::wstring level(LONG db) {
-        if (db <= -96) return L"silent";
-        return std::to_wstring(db) + L" dB" + (db >= 0 ? L" (peak)" : L"");
-    }
-
-    bool hotkeys = false;
-    void setHotkeys(bool enable) {
-        constexpr UINT modifiers = MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
-        if (enable && RegisterHotKey(window, mute, modifiers, 'M') &&
-            RegisterHotKey(window, bypass, modifiers, 'B') &&
-            RegisterHotKey(window, settings, modifiers, 'V')) {
-            hotkeys = true;
-            return;
-        }
-        for (auto key : {mute, bypass, settings}) UnregisterHotKey(window, key);
-        hotkeys = false;
-        if (enable)
-            showNotification(icon, L"VSTMic", L"Shortcut already in use. No global shortcuts enabled.", NIIF_WARNING);
-    }
+    TrayMenu* activeMenu = nullptr;
 
     void menu() {
-        auto popup = CreatePopupMenu();
+        POINT pt{};
+        GetCursorPos(&pt);
+        SetWindowPos(window, nullptr, pt.x, pt.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        TrayMenu styled(GetDpiForWindow(window));
+        auto popup = styled.createPopup();
         if (!popup) return;
-        auto header = L"VSTMic " VSTMIC_VERSION_WSTR L"  |  " + status;
-        AppendMenuW(popup, MF_DISABLED, 0, header.c_str());
-        if (child && state.active) {
-            auto levels = L"Mic  " + level(state.inputDb) + L"     Output  " +
-                          ((state.mute || testing) ? L"silent" : level(state.outputDb));
-            AppendMenuW(popup, MF_DISABLED, 0, levels.c_str());
-        }
+        auto current = audioStatus(state);
         Diagnostics snapshot(state);
-        auto report = L"VSTMic " VSTMIC_VERSION_WSTR L"  |  " + status + L"\r\nEngine launches    " + std::to_wstring(launches) +
+        auto report = L"VSTMic " VSTMIC_VERSION_WSTR L"  |  " + std::wstring(current.text) +
+                      L"\r\nEngine launches    " + std::to_wstring(launches) +
                       L"\r\nLatest engine\r\n" + snapshot.text();
         if (!previousReport.empty()) report += L"\r\nPrevious engine with audio\r\n" + previousReport;
 
-        auto submenu = [](HMENU parent, const wchar_t* title) {
-            auto menu = CreatePopupMenu();
-            if (menu && !AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(menu), title)) {
-                DestroyMenu(menu);
-                return HMENU{};
-            }
-            return menu;
-        };
-        if (auto diagnostics = submenu(popup, L"Audio &diagnostics")) {
-            for (auto& line : snapshot.metrics) AppendMenuW(diagnostics, MF_DISABLED, 0, line.c_str());
+        styled.addHeader(popup, L"VSTMic", VSTMIC_VERSION_WSTR, current.text, current.rgb);
+        styled.addAction(popup, settings, L"&Open VSTMic", false, true, true, L'\uE8A7', 0, true);
+        SetMenuDefaultItem(popup, settings, FALSE);
+        styled.addSeparator(popup);
+        styled.addAction(popup, mute, L"&Mute microphone", state.mute != 0, false, true, L'\uE720', L'\uF781');
+        styled.addAction(popup, bypass, L"&Bypass all effects", state.bypass != 0, false, true, L'\uE739', L'\uE73E');
+        styled.addSeparator(popup);
+        styled.addAction(popup, refreshDevices, L"Refresh devices", false, false, true, L'\uE72C');
+        styled.addAction(popup, restart, L"&Restart audio", false, false, true, L'\uE777');
+        if (auto diagnostics = styled.addSubmenu(popup, L"&Diagnostics", L'\uE9D9')) {
+            styled.addAction(diagnostics, copyReport, L"&Copy report", false, false, true, L'\uE8C8');
+            styled.addSeparator(diagnostics);
+            for (auto& line : snapshot.metrics) styled.addInfo(diagnostics, line);
             for (auto& plugin : snapshot.plugins) {
-                if (auto detail = submenu(diagnostics, plugin.front().c_str()))
+                if (auto detail = styled.addSubmenu(diagnostics, plugin.front()))
                     for (size_t i = 1; i < plugin.size(); ++i)
-                        AppendMenuW(detail, MF_DISABLED, 0, plugin[i].c_str());
+                        styled.addInfo(detail, plugin[i]);
             }
-            AppendMenuW(diagnostics, MF_SEPARATOR, 0, nullptr);
-            AppendMenuW(diagnostics, 0, copyReport, L"&Copy diagnostics report");
         }
-        AppendMenuW(popup, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(popup, 0, settings, hotkeys ? L"&Open VSTMic\tCtrl+Alt+Shift+V" : L"&Open VSTMic");
-        AppendMenuW(popup, state.mute ? MF_CHECKED : 0, mute, hotkeys ? L"&Mute microphone\tCtrl+Alt+Shift+M" : L"&Mute microphone");
-        AppendMenuW(popup, state.bypass ? MF_CHECKED : 0, bypass, hotkeys ? L"&Bypass all effects\tCtrl+Alt+Shift+B" : L"&Bypass all effects");
-        AppendMenuW(popup, hotkeys ? MF_CHECKED : 0, shortcuts, L"Global shortcuts for this session");
-        AppendMenuW(popup, 0, refreshDevices, L"Refresh audio devices");
-        AppendMenuW(popup, 0, restart, L"&Restart audio and reload settings");
-        AppendMenuW(popup, MF_SEPARATOR, 0, nullptr);
+        styled.addSeparator(popup);
         auto command = startupCommand();
         std::wstring registered;
         auto result = readStartup(registered);
@@ -409,18 +385,22 @@ class Tray {
                      registered.ends_with(L"\\VSTMic.exe\" --background") &&
                      registered.find(L'"', 1) == registered.size() - std::wstring_view(L"\" --background").size();
         bool available = !command.empty() && (enabled || moved || result == ERROR_FILE_NOT_FOUND);
-        AppendMenuW(popup, available ? 0 : MF_GRAYED, startup,
-                    enabled ? L"Remove sign-&in registration" :
-                    moved ? L"Update sign-&in registration to this copy" : L"Start in tray at sign-&in");
-        AppendMenuW(popup, 0, quit, L"&Quit VSTMic");
-        POINT pt{};
-        GetCursorPos(&pt);
+        styled.addAction(popup, startup,
+                         moved ? L"Update startup path" : L"Run at sign-&in",
+                         enabled, false, available, L'\uE739', L'\uE73E');
+        styled.addSeparator(popup);
+        styled.addAction(popup, quit, L"&Quit", false, false, true, L'\uE7E8');
+
+        struct MenuGuard {
+            TrayMenu*& slot;
+            explicit MenuGuard(TrayMenu*& s, TrayMenu* m) : slot(s) { slot = m; }
+            ~MenuGuard() { slot = nullptr; }
+        } guard(activeMenu, &styled);
         SetForegroundWindow(window);
         int action = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, window, nullptr);
         DestroyMenu(popup);
         PostMessageW(window, WM_NULL, 0, 0);
         if (action == copyReport && !copyText(window, report)) MessageBeep(MB_ICONWARNING);
-        if (action == shortcuts) setHotkeys(!hotkeys);
         if (action == refreshDevices && !preview) {
             state.devicesChanged.increment();
             recovery.reset();
@@ -431,9 +411,9 @@ class Tray {
         if (action == mute) state.mute.toggle();
         if (action == bypass) state.bypass.toggle();
         if (action == startup && available) {
-            std::wstring current;
-            auto check = readStartup(current);
-            if (check == result && current == registered) {
+            std::wstring existing;
+            auto check = readStartup(existing);
+            if (check == result && existing == registered) {
                 check = enabled ? RegDeleteKeyValueW(HKEY_CURRENT_USER, runKey, L"VSTMic")
                                 : RegSetKeyValueW(HKEY_CURRENT_USER, runKey, L"VSTMic", REG_SZ,
                                                   command.c_str(), DWORD((command.size() + 1) * sizeof(wchar_t)));
@@ -463,6 +443,7 @@ public:
         } catch (...) { /* refresh reports invalid settings */ }
         listener = Microsoft::WRL::Make<Notifications>(window);
         check(devices->RegisterEndpointNotificationCallback(listener.Get()));
+        enableDarkMenus();
         icon.cbSize = sizeof(icon);
         icon.hWnd = window;
         icon.uID = 1;
@@ -474,7 +455,6 @@ public:
     }
 
     ~Tray() {
-        if (hotkeys) setHotkeys(false);
         devices->UnregisterEndpointNotificationCallback(listener.Get());
         Shell_NotifyIconW(NIM_DELETE, &icon);
         if (icon.hIcon) DestroyIcon(icon.hIcon);
@@ -486,11 +466,13 @@ public:
             if (!Shell_NotifyIconW(NIM_ADD, &icon))
                 Shell_NotifyIconW(NIM_MODIFY, &icon);
         }
-        else if (msg == WM_HOTKEY && hotkeys) {
-            if (w == settings) openSettings();
-            if (w == mute) state.mute.toggle();
-            if (w == bypass) state.bypass.toggle();
-            update();
+        else if (msg == WM_MEASUREITEM && w == 0 && activeMenu) {
+            activeMenu->measure(reinterpret_cast<MEASUREITEMSTRUCT*>(l));
+            return TRUE;
+        }
+        else if (msg == WM_DRAWITEM && w == 0 && activeMenu) {
+            activeMenu->draw(reinterpret_cast<DRAWITEMSTRUCT*>(l));
+            return TRUE;
         }
         else if (msg == WM_POWERBROADCAST && w == PBT_APMRESUMEAUTOMATIC) {
             stop();
@@ -567,6 +549,7 @@ int run(HINSTANCE instance, bool testing, bool preview, bool background) {
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (std::wstring_view(command) == L"--version" || std::wstring_view(command) == L"-v") {
         if (AttachConsole(ATTACH_PARENT_PROCESS)) {
             constexpr char line[] = "VSTMic " VSTMIC_VERSION_STR "\r\n";

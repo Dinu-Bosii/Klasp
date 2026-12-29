@@ -39,7 +39,7 @@ GitHub Releases are currently unsigned. If Windows SmartScreen prompts on `VSTMi
 
 - **Windows blocks the installer.** Releases are unsigned. Select **More info** and **Run anyway** on SmartScreen, or build from source if Smart App Control blocks unsigned binaries.
 - **Receiving app hears no audio.** VSTMic does not install a virtual microphone. Select a virtual audio cable or loopback playback device as **Output**, then choose its matching recording device in your call or recording app.
-- **Plugin shows `Fault` or `Loading`.** Open **Audio diagnostics** from the tray menu to check per-stage bypass counts. VSTMic requires 64-bit Windows VST3 plugins that support 48 kHz stereo float audio. If a plugin moved on disk, use **Locate missing plugin…** from its row menu.
+- **Plugin shows `Fault` or `Loading`.** Open **Diagnostics** from the tray menu to check per-stage bypass counts. VSTMic requires 64-bit Windows VST3 plugins that support 48 kHz stereo float audio. If a plugin moved on disk, use **Locate missing plugin…** from its row menu.
 - **Invalid or corrupted settings.** VSTMic preserves the malformed file as `VSTMic.json.invalid` and prompts you to review and save the last valid backup (`VSTMic.json.bak`).
 
 ## Build and test
