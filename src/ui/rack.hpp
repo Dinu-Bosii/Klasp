@@ -13,9 +13,11 @@ struct Rack {
     std::vector<Stage> stages, catalog;
     std::vector<size_t> liveIndex;
     std::vector<bool> liveEnabled;
+    std::vector<bool> expanded;
     void syncRows() {
         liveIndex.clear();
         liveEnabled.clear();
+        expanded.assign(stages.size(), false);
         for (size_t i = 0; i < stages.size(); ++i) {
             liveIndex.push_back(i);
             liveEnabled.push_back(stages[i].enabled);
@@ -250,11 +252,14 @@ struct Rack {
             readRows();
             auto item = std::move(stages[from]);
             auto live = liveIndex[from];
+            bool wasOpen = from < expanded.size() && expanded[from];
             stages.erase(stages.begin()+from);
             liveIndex.erase(liveIndex.begin()+from);
+            if (from < expanded.size()) expanded.erase(expanded.begin()+from);
             if (to <= stages.size()) {
                 stages.insert(stages.begin()+to, std::move(item));
                 liveIndex.insert(liveIndex.begin()+to, live);
+                expanded.insert(expanded.begin()+std::min(to, expanded.size()), wasOpen);
             }
             rebuild();
         } catch (...) { view.notifyError(L"Check the effect values."); }
@@ -362,12 +367,7 @@ struct Rack {
     void rebuild() {
         endDrag(false);
         ensureBrushes();
-        std::vector<std::wstring> expandedIds;
-        for (size_t i = 0; i < rows.size() && i < stages.size(); ++i) {
-            if (!stages[i].id.empty() &&
-                rows[i].FindName(L"Params").as<StackPanel>().Visibility() == Visibility::Visible)
-                expandedIds.push_back(stages[i].id);
-        }
+        expanded.resize(stages.size(), false);
         std::unordered_map<std::wstring, size_t> totals, seen;
         for (auto& st : stages) ++totals[title(st)];
         editors.clear();
@@ -441,12 +441,13 @@ struct Rack {
                 addFields(row, s);
                 auto panel = row.FindName(L"Params").as<StackPanel>();
                 auto titleArea = row.FindName(L"TitleArea").as<Grid>();
-                auto toggle = [panel, edit]() {
+                auto toggle = [this, i, panel, edit]() {
                     bool open = panel.Visibility() != Visibility::Visible;
+                    if (i < expanded.size()) expanded[i] = open;
                     panel.Visibility(open ? Visibility::Visible : Visibility::Collapsed);
                     edit.Text(open ? L"Hide settings" : L"Adjust settings");
                 };
-                if (!s.id.empty() && std::find(expandedIds.begin(), expandedIds.end(), s.id) != expandedIds.end()) {
+                if (expanded[i]) {
                     panel.Visibility(Visibility::Visible);
                     edit.Text(L"Hide settings");
                 }
@@ -472,9 +473,20 @@ struct Rack {
             list.Children().Append(row);
         }
         if (stages.empty()) {
+            Border card;
+            card.Background(Media::SolidColorBrush(winrt::Windows::UI::Color{255, 32, 33, 36}));
+            card.BorderBrush(*normalBorder);
+            card.BorderThickness({1, 1, 1, 1});
+            card.CornerRadius({9, 9, 9, 9});
+            card.Padding({16, 22, 16, 22});
             TextBlock hint;
+            hint.FontFamily(Media::FontFamily(L"Bahnschrift"));
+            hint.FontSize(14);
+            hint.Foreground(Media::SolidColorBrush(winrt::Windows::UI::Color{255, 149, 150, 156}));
+            hint.HorizontalAlignment(HorizontalAlignment::Center);
             hint.Text(L"Empty chain · audio passes through unchanged");
-            list.Children().Append(hint);
+            card.Child(hint);
+            list.Children().Append(card);
         }
     }
     void locate(size_t i) {
@@ -502,6 +514,7 @@ struct Rack {
             if (item.kind == L"vst3") item.id = vstmic::newGuidString();
             liveIndex.push_back(vstmic::EngineClient::slots);
             stages.push_back(std::move(item));
+            expanded.push_back(false);
             rebuild();
             view.notifyError(L"");
         } catch (...) { view.notifyError(L"Could not add effect. Check your settings."); }

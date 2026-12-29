@@ -5,6 +5,7 @@
         <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#18191B"/>
         <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF873C"/>
         <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#FF873C"/>
+        <SolidColorBrush x:Key="ComboBoxItemPillFillBrush" Color="#FF873C"/>
         <FontFamily x:Key="ContentControlThemeFontFamily">Bahnschrift</FontFamily>
         <DataTemplate x:Key="DeviceItemTemplate">
             <TextBlock Text="{Binding}" FontFamily="Bahnschrift" TextTrimming="CharacterEllipsis"
@@ -102,7 +103,7 @@
                     </Grid>
                     <Slider x:Name="MicGain" Margin="4,0,4,0" Template="{StaticResource GainFader}" IsDoubleTapEnabled="True" Minimum="-60" Maximum="18" Value="0" StepFrequency="0.5"
                             SmallChange="0.5" LargeChange="3" IsThumbToolTipEnabled="False" AutomationProperties.Name="Input gain"/>
-                    <Grid Margin="4,-5,4,0" IsHitTestVisible="False">
+                    <Grid Margin="4,1,4,0" IsHitTestVisible="False">
                         <TextBlock x:Name="MicGainText" FontFamily="Bahnschrift" FontSize="12"
                                    HorizontalAlignment="Left" Foreground="#FFAC76"/>
                     </Grid>
@@ -135,7 +136,7 @@
                     </Grid>
                     <Slider x:Name="CableGain" Margin="4,0,4,0" Template="{StaticResource GainFader}" IsDoubleTapEnabled="True" Minimum="-60" Maximum="18" Value="0" StepFrequency="0.5"
                             SmallChange="0.5" LargeChange="3" IsThumbToolTipEnabled="False" AutomationProperties.Name="Output gain"/>
-                    <Grid Margin="4,-5,4,0" IsHitTestVisible="False">
+                    <Grid Margin="4,1,4,0" IsHitTestVisible="False">
                         <TextBlock x:Name="CableGainText" FontFamily="Bahnschrift" FontSize="12"
                                    HorizontalAlignment="Left" Foreground="#FFAC76"/>
                     </Grid>
