@@ -4,7 +4,7 @@
 // Optional test with a real VST3 module. No WASAPI endpoints are opened.
 int wmain(int argc, wchar_t** argv) {
     if (argc != 2) return 1;
-    vstmic::Worker worker(argv[1], L"VSTMic.Plugin.exe");
+    vstmic::Worker worker(argv[1], L"Klasp.Plugin.exe");
     if (!worker.wait(30000)) return 2;
     auto hwnd = static_cast<HWND>(LongToHandle(worker.editor()));
     if (!IsWindow(hwnd)) return 3;

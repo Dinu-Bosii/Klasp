@@ -17,7 +17,7 @@ bool sameTray() {
 }
 void fail(hstring message) {
     if (testing) std::wofstream("ui-test.log") << message.c_str();
-    else MessageBoxW(nullptr, message.c_str(), L"VSTMic", MB_ICONERROR);
+    else MessageBoxW(nullptr, message.c_str(), L"Klasp", MB_ICONERROR);
 }
 
 // The shell and keyboard also minimize windows. Only a pointer click on
@@ -66,7 +66,7 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
         try {
             Resources().MergedDictionaries().Append(XamlControlsResources());
             window = Window();
-            window.Title(L"VSTMic");
+            window.Title(L"Klasp");
             if (!testing) view.engine.connect(controlName.c_str());
             auto& root = view.root;
             root = Markup::XamlReader::Load(layout).as<FrameworkElement>();
@@ -98,7 +98,7 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
             check_bool(SetWindowSubclass(h, caption, 1, 0));
 #ifdef VSTMIC_UI_TESTS
             view.destination = std::filesystem::temp_directory_path() /
-                (L"VSTMic-ui-" + std::to_wstring(GetCurrentProcessId()) + L".json");
+                (L"Klasp-ui-" + std::to_wstring(GetCurrentProcessId()) + L".json");
             view.bind(vstmic::parseSettings("{}"));
             verifySettings(view);
 #else
@@ -168,7 +168,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR command, int) {
         if (!testing) {
             tray = FindWindowW(vstmic::ipc::trayWindowClass, nullptr);
             if (tray) GetWindowThreadProcessId(tray, &trayPid);
-            if (!trayPid || !*command) throw hresult_error(E_FAIL, L"Open VSTMic.exe to start the tray app.");
+            if (!trayPid || !*command) throw hresult_error(E_FAIL, L"Open Klasp.exe to start the tray app.");
             controlName = command;
         }
         Application::Start([](auto&&) { make<App>(); });

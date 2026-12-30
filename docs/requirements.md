@@ -1,6 +1,6 @@
-# VSTMic product requirements
+# Klasp product requirements
 
-VSTMic is a lightweight microphone processor for Windows 11. It offers an alternative to JUCE-based VST hosts for people who want a native interface, quick tray controls and a microphone that keeps working when a plugin fails.
+Klasp is a lightweight microphone processor for Windows 11. It offers an alternative to JUCE-based VST hosts for people who want a native interface, quick tray controls and a microphone that keeps working when a plugin fails.
 
 These are design goals. See the [README](../README.md) for available features, the [architecture](architecture.md) for implementation details and the [audit](reliability.md) for verification results.
 
@@ -37,9 +37,9 @@ Expose queue losses, fallback frames, underruns, per-plugin bypass reasons and m
 
 ## Roadmap (v1.0 scope)
 
-VSTMic v0.4.5 includes tray diagnostics, live effect controls, autosave, configuration import and export, per-instance reset, resource and latency readouts, and device alerts. The installer downloads missing runtimes on demand.
+Klasp v0.4.5 includes tray diagnostics, live effect controls, autosave, configuration import and export, per-instance reset, resource and latency readouts, and device alerts. The installer downloads missing runtimes on demand.
 
-The [eight-hour synthetic soak](reliability.md#2026-12-22--eight-hour-synthetic-soak), [live hardware continuity checks](reliability.md#2026-12-22--live-hardware-continuity-verification), and [performance benchmark baseline](reliability.md#2026-12-24--performance-benchmark-baseline) passed. Windows CI builds Release, runs tests except the interactive WinUI settings test (which passes locally), and publishes both `VSTMic-Setup-x64.exe` and `VSTMic-windows-x64.zip` with SHA-256 checksums.
+The [eight-hour synthetic soak](reliability.md#2026-12-22--eight-hour-synthetic-soak), [live hardware continuity checks](reliability.md#2026-12-22--live-hardware-continuity-verification), and [performance benchmark baseline](reliability.md#2026-12-24--performance-benchmark-baseline) passed. Windows CI builds Release, runs tests except the interactive WinUI settings test (which passes locally), and publishes both `Klasp-Setup-x64.exe` and `Klasp-windows-x64.zip` with SHA-256 checksums.
 
 The required v1.0 features are complete. Two optional follow-ups remain.
 

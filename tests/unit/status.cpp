@@ -55,8 +55,8 @@ int wmain(int argc, wchar_t** argv) {
         TrayMenu styled(96);
         auto popup = styled.createPopup();
         if (!popup) return 63;
-        styled.addHeader(popup, L"VSTMic", L"0.4.2", L"Live", 0x77d59b);
-        styled.addAction(popup, openId, L"&Open VSTMic", false, true, true, L'\uE8A7', 0, true);
+        styled.addHeader(popup, L"Klasp", L"0.4.2", L"Live", 0x77d59b);
+        styled.addAction(popup, openId, L"&Open Klasp", false, true, true, L'\uE8A7', 0, true);
         SetMenuDefaultItem(popup, openId, FALSE);
         styled.addAction(popup, muteId, L"&Mute microphone", true, false, true, L'\uE720', L'\uF781');
         auto diag = styled.addSubmenu(popup, L"&Diagnostics", L'\uE9D9');
@@ -65,7 +65,7 @@ int wmain(int argc, wchar_t** argv) {
         styled.addAction(diag, 6, L"Save && &Copy");
         styled.addAction(diag, 7, L"&Unavailable", false, false, false);
         styled.addSeparator(popup);
-        styled.addAction(popup, quitId, L"&Quit VSTMic", false, false, true, L'\uE7E8');
+        styled.addAction(popup, quitId, L"&Quit Klasp", false, false, true, L'\uE7E8');
         int count = GetMenuItemCount(popup);
         if (count != 6) { DestroyMenu(popup); return 65; }
         if (GetMenuDefaultItem(popup, FALSE, 0) != openId) { DestroyMenu(popup); return 66; }

@@ -13,7 +13,7 @@
 namespace vstmic {
 class Worker {
     static std::wstring uniqueName() {
-        return L"Local\\VSTMic-{" + newGuidString() + L"}";
+        return L"Local\\Klasp-{" + newGuidString() + L"}";
     }
 
     std::wstring name = uniqueName();
@@ -260,7 +260,7 @@ public:
     unsigned processed = 0, bypassed = 0;
     unsigned offline = 0, noBudget = 0, pendingReply = 0, failedWorker = 0;
     std::wstring label() const { return std::filesystem::path(path).stem().wstring(); }
-    explicit Effect(std::wstring file, std::wstring binary = L"VSTMic.Plugin.exe",
+    explicit Effect(std::wstring file, std::wstring binary = L"Klasp.Plugin.exe",
                     std::wstring id = {}, bool initialEnabled = true, DWORD graceMs = 20000)
         : path(std::move(file)), executable(std::move(binary)), instance(std::move(id)),
           run(initialEnabled ? Run::starting : Run::disabled), idleGraceMs(graceMs),

@@ -57,7 +57,7 @@
                     <Rectangle Canvas.Left="230" Canvas.Top="88.5" Width="14" Height="37" RadiusX="7" RadiusY="7" Fill="#FF853A"/>
                 </Canvas>
             </Viewbox>
-            <TextBlock FontFamily="Bahnschrift" Text="VSTMic" FontSize="20" FontWeight="SemiBold" TextLineBounds="Tight" VerticalAlignment="Center"/>
+            <TextBlock FontFamily="Bahnschrift" Text="Klasp" FontSize="20" FontWeight="SemiBold" TextLineBounds="Tight" VerticalAlignment="Center"/>
         </StackPanel>
     </Grid>
     <ScrollViewer x:Name="Scroller" Grid.Row="1">

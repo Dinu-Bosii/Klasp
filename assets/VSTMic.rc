@@ -16,10 +16,10 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "VSTMic"
-            VALUE "FileDescription", "VSTMic"
+            VALUE "CompanyName", "Klasp"
+            VALUE "FileDescription", "Klasp"
             VALUE "FileVersion", VSTMIC_VERSION_STR
-            VALUE "ProductName", "VSTMic"
+            VALUE "ProductName", "Klasp"
             VALUE "ProductVersion", VSTMIC_VERSION_STR
         END
     END

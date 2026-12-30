@@ -14,7 +14,7 @@ inline Processor createProcessor(const Stage& stage) {
     if (stage.kind == L"compressor") return Compressor(p);
     if (stage.kind == L"limiter") return Limiter(p);
     if (stage.kind != L"vst3") throw std::invalid_argument("Unknown effect");
-    return std::make_unique<Effect>(stage.path, L"VSTMic.Plugin.exe", stage.id, stage.enabled);
+    return std::make_unique<Effect>(stage.path, L"Klasp.Plugin.exe", stage.id, stage.enabled);
 }
 
 }

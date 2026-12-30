@@ -88,7 +88,7 @@ int route(IMMDevice* mic, IMMDevice* cable, unsigned probe, bool effects, State&
 
 int run(int argc, wchar_t** argv) {
     if (argc == 2 && (argv[1] == L"--version"sv || argv[1] == L"-v"sv)) {
-        std::wcout << L"VSTMic " VSTMIC_VERSION_WSTR L"\n";
+        std::wcout << L"Klasp " VSTMIC_VERSION_WSTR L"\n";
         return 0;
     }
     ComPtr<IMMDeviceEnumerator> enumerator;
@@ -111,9 +111,9 @@ int run(int argc, wchar_t** argv) {
     State local{};
     std::unique_ptr<Control> control;
     if (managed) control = std::make_unique<Control>(argv[3], false);
-    Handle single(CreateMutexW(nullptr, FALSE, L"Local\\VSTMic.AudioEngine"));
+    Handle single(CreateMutexW(nullptr, FALSE, L"Local\\Klasp.AudioEngine"));
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        std::wcerr << L"VSTMic is already processing. Quit it before starting another stream.\n";
+        std::wcerr << L"Klasp is already processing. Quit it before starting another stream.\n";
         return 3;
     }
     Event stop;
@@ -126,7 +126,7 @@ int run(int argc, wchar_t** argv) {
         return 4;
     }
     if (session.output.empty() || (managed && session.input.empty())) {
-        std::wcerr << L"Select input and output devices in VSTMic and save changes first.\n";
+        std::wcerr << L"Select input and output devices in Klasp and save changes first.\n";
         return 4;
     }
     local.inputGain = LONG(std::lround(session.inputGain * 10));

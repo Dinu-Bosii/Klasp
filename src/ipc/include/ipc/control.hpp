@@ -130,7 +130,7 @@ inline Status audioStatus(const State& state) {
     case Phase::disconnectedInput: return {L"Input device disconnected", error};
     case Phase::disconnectedOutput: return {L"Output device disconnected", error};
     case Phase::disconnectedBoth: return {L"Input and output devices disconnected", error};
-    case Phase::invalidSettings: return {L"Invalid settings. Check VSTMic.json", error};
+    case Phase::invalidSettings: return {L"Invalid settings. Check Klasp.json", error};
     case Phase::duplicate: return {L"Another audio engine is running", error};
     case Phase::stopped: return {L"Audio stopped. Restart from the tray", error};
     case Phase::stalled: return {L"Audio engine unresponsive", error};

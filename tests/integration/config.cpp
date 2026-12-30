@@ -111,7 +111,7 @@ int main() {
         snap.write(reinterpret_cast<const char*>(payload), sizeof payload);
         snap.write(reinterpret_cast<const char*>(&hash), sizeof hash);
     }
-    auto presetFile = stateDir / L"share.vstmic.json";
+    auto presetFile = stateDir / L"share.klasp.json";
     auto exportSession = parseSettings(R"({
         "input":"My Personal USB Mic", "output":"My Headphones", "inputGain":-3.5, "outputGain":1.5,
         "chain":[{"type":"highpass","highPassHz":95},
@@ -145,14 +145,14 @@ int main() {
         imported.stages[1].state[12] != 1 || imported.stages[1].state[15] != 4) return 21;
     for (auto bad : {
         R"({"format":"other","version":1,"chain":[]})",
-        R"({"format":"vstmic-preset","version":2,"chain":[]})",
-        R"({"format":"vstmic-preset","version":1,"chain":[{"type":"vst3","plugin":"..\\evil.vst3"}]})",
-        R"({"format":"vstmic-preset","version":1,"chain":[{"type":"vst3","plugin":"C:\\evil.vst3"}]})",
-        R"({"format":"vstmic-preset","version":1,"chain":[{"type":"vst3","plugin":"a.vst3","state":"!!!"}]})",
-        R"({"format":"vstmic-preset","version":1,"chain":[{"type":"vst3","plugin":"a.vst3","state":"AAAA"}]})",
-        R"({"format":"vstmic-preset","version":1,"chain":[{"type":"vst3","plugin":".vst3"}]})",
-        R"({"format":"vstmic-preset","version":1,"chain":[{"type":"vst3","plugin":"..vst3"}]})",
-        R"({"format":"vstmic-preset","version":1,"inputGain":99,"chain":[]})"}) {
+        R"({"format":"klasp-preset","version":2,"chain":[]})",
+        R"({"format":"klasp-preset","version":1,"chain":[{"type":"vst3","plugin":"..\\evil.vst3"}]})",
+        R"({"format":"klasp-preset","version":1,"chain":[{"type":"vst3","plugin":"C:\\evil.vst3"}]})",
+        R"({"format":"klasp-preset","version":1,"chain":[{"type":"vst3","plugin":"a.vst3","state":"!!!"}]})",
+        R"({"format":"klasp-preset","version":1,"chain":[{"type":"vst3","plugin":"a.vst3","state":"AAAA"}]})",
+        R"({"format":"klasp-preset","version":1,"chain":[{"type":"vst3","plugin":".vst3"}]})",
+        R"({"format":"klasp-preset","version":1,"chain":[{"type":"vst3","plugin":"..vst3"}]})",
+        R"({"format":"klasp-preset","version":1,"inputGain":99,"chain":[]})"}) {
         try { parsePreset(bad); return 22; }
         catch (const std::runtime_error&) {}
     }
@@ -174,7 +174,7 @@ int main() {
     }
     try { readSettings(sizePath); std::filesystem::remove(sizePath); return 25; }
     catch (const std::runtime_error&) { std::filesystem::remove(sizePath); }
-    // Accept 256 stages and reject 257 stages in VSTMic.json.
+    // Accept 256 stages and reject 257 stages in Klasp.json.
     {
         auto makeChain = [](size_t count) {
             std::string json = R"({"input":"","output":"","chain":[)";

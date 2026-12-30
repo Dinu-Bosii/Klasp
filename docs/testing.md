@@ -1,4 +1,4 @@
-# Testing VSTMic
+# Testing Klasp
 
 See the [test suite audit](test-audit.md) for known gaps and fault injection results.
 
@@ -15,7 +15,7 @@ ctest --preset release
 | reliability | Worker failure and supervisor relaunch |
 | manual | Cable, VST3 editor and plugin state checks |
 
-The `ctest --preset release` suite runs 13 checks (`audio.buffer`, `audio.cable_latency`, `plugin.recovery`, `plugin.worker`, `engine.chain`, `audio.pipeline`, `ui.settings`, `tray.relaunch`, `audio.status`, `audio.dsp`, `config.settings`, `ipc.client`, `repo.checks`). These cover `.vstmic.json` preset validation, deferred preset snapshot staging, per-instance reset, footer metrics, device-unavailability alert deduplication, live stage toggling, and 20-second hybrid warm standby.
+The `ctest --preset release` suite runs 13 checks (`audio.buffer`, `audio.cable_latency`, `plugin.recovery`, `plugin.worker`, `engine.chain`, `audio.pipeline`, `ui.settings`, `tray.relaunch`, `audio.status`, `audio.dsp`, `config.settings`, `ipc.client`, `repo.checks`). These cover `.klasp.json` preset validation, deferred preset snapshot staging, per-instance reset, footer metrics, device-unavailability alert deduplication, live stage toggling, and 20-second hybrid warm standby.
 
 The UI test executable loads a fixed session. The production window excludes the assertions. The IPC test creates its own mapping. Automated checks do not stream from the microphone. The [offline soak](../README.md#build-and-test) uses synthetic samples with the saved chain. Neither validates the physical devices or sleep and resume behaviour.
 
@@ -64,7 +64,7 @@ Treat a nonzero exit as a failed check. A packet over 10 ms alone does not fail 
 
 ## Measure delay with saved plugin settings
 
-Use a private working folder with copies of `dsp_test.exe`, `VSTMic.Plugin.exe`, `VSTMic.json` and the matching `PluginState` folder. Use binaries from the same build. Provide up to 60 seconds of mono 48 kHz little-endian 32-bit floating-point speech without a file header. Synthetic speech works well for voice gates.
+Use a private working folder with copies of `dsp_test.exe`, `Klasp.Plugin.exe`, `Klasp.json` and the matching `PluginState` folder. Use binaries from the same build. Provide up to 60 seconds of mono 48 kHz little-endian 32-bit floating-point speech without a file header. Synthetic speech works well for voice gates.
 
 ```powershell
 .\dsp_test.exe --speech 60 speech.raw
@@ -74,27 +74,27 @@ This mode repeats the clip for the requested duration, carries over the configur
 
 ## Test hardware separately
 
-Select and save both devices in VSTMic, then quit the tray app. In PowerShell, list the devices and enter the exact microphone name shown after `Capture:`.
+Select and save both devices in Klasp, then quit the tray app. In PowerShell, list the devices and enter the exact microphone name shown after `Capture:`.
 
     $bin = ".\build\windows\bin\Release"
-    & "$bin\VSTMic.Engine.exe" --list
+    & "$bin\Klasp.Engine.exe" --list
     $mic = Read-Host "Capture device name"
-    & "$bin\VSTMic.Engine.exe" --probe $mic
+    & "$bin\Klasp.Engine.exe" --probe $mic
 
-The probe runs the chain for five seconds and sends silence to the saved output. Speak while testing. Check for input and output peaks above zero and no dropped frames, bypasses or underruns. No audio is saved. Use --stress for 30 seconds. A muted mic or quiet room can fail the signal check. Use VSTMic.exe --test for an automatic tray and child-process smoke test with silent output.
+The probe runs the chain for five seconds and sends silence to the saved output. Speak while testing. Check for input and output peaks above zero and no dropped frames, bypasses or underruns. No audio is saved. Use --stress for 30 seconds. A muted mic or quiet room can fail the signal check. Use Klasp.exe --test for an automatic tray and child-process smoke test with silent output.
 
 The optional cable check specifically requires VB-Audio Virtual Cable with its standard device names. Skip it for other setups. Close calls using CABLE Output first. The following test sends a quiet one-second 997 Hz tone to CABLE Input and measures it on CABLE Output.
 
     & "$bin\cable_test.exe"
     & "$bin\cable_test.exe" --latency
 
-For `--latency`, mute other senders to the cable, including VSTMic. The test sends 30 quiet 1 ms pulses. Other audio can trigger the detector. Keep the sample rate and receiving applications consistent between comparisons.
+For `--latency`, mute other senders to the cable, including Klasp. The test sends 30 quiet 1 ms pulses. Other audio can trigger the detector. Keep the sample rate and receiving applications consistent between comparisons.
 
-The result measures elapsed time from submitting a pulse to its capture sample using the WASAPI packet timestamp at 48 kHz. It includes render padding and Windows audio processing. It excludes the microphone and the VSTMic effect chain. Compare median and nearest-rank P95 only across clean runs of this version. The first capture packet can carry a startup discontinuity. Later discontinuities, timestamp errors or fewer than 30 valid trials cause a nonzero exit. The hardware-free `audio.cable_latency` test checks timestamp arithmetic and summary statistics.
+The result measures elapsed time from submitting a pulse to its capture sample using the WASAPI packet timestamp at 48 kHz. It includes render padding and Windows audio processing. It excludes the microphone and the Klasp effect chain. Compare median and nearest-rank P95 only across clean runs of this version. The first capture packet can carry a startup discontinuity. Later discontinuities, timestamp errors or fewer than 30 valid trials cause a nonzero exit. The hardware-free `audio.cable_latency` test checks timestamp arithmetic and summary statistics.
 
 ## Reproducible performance benchmark
 
-Run `pwsh -NoProfile -File .\scripts\benchmark.ps1` to measure built-in and saved-chain DSP timing in isolated temporary copies. Add `-IncludeCable` for WASAPI cable latency and `-SampleLive` (optionally with `-SkipSoak -WarmupSeconds 16 -LiveSeconds 15`) while `VSTMic.exe` is running to measure median/max CPU, private memory, working set, handles, and threads across `VSTMic.exe`, `VSTMic.UI.exe`, `VSTMic.Engine.exe`, and each `VSTMic.Plugin.exe`.
+Run `pwsh -NoProfile -File .\scripts\benchmark.ps1` to measure built-in and saved-chain DSP timing in isolated temporary copies. Add `-IncludeCable` for WASAPI cable latency and `-SampleLive` (optionally with `-SkipSoak -WarmupSeconds 16 -LiveSeconds 15`) while `Klasp.exe` is running to measure median/max CPU, private memory, working set, handles, and threads across `Klasp.exe`, `Klasp.UI.exe`, `Klasp.Engine.exe`, and each `Klasp.Plugin.exe`.
 
 For continuous console routing use --chain instead of --probe. For unprocessed audio use --route. Both transmit live mic audio to the selected output until Ctrl+C.
 

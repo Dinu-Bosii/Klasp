@@ -35,14 +35,14 @@ function(add_vstmic_window target)
         "${sdk}/lib/win10-x64/Microsoft.WindowsAppRuntime.Bootstrap.lib")
 endfunction()
 
-add_vstmic_window(VSTMic.UI)
-add_custom_command(TARGET VSTMic.UI POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+add_vstmic_window(Klasp.UI)
+add_custom_command(TARGET Klasp.UI POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
     "${sdk}/runtimes/win-x64/native/Microsoft.WindowsAppRuntime.Bootstrap.dll"
-    "$<TARGET_FILE_DIR:VSTMic.UI>" VERBATIM)
+    "$<TARGET_FILE_DIR:Klasp.UI>" VERBATIM)
 
 if(BUILD_TESTING)
     add_vstmic_window(ui_test)
-    add_dependencies(ui_test VSTMic.UI)
+    add_dependencies(ui_test Klasp.UI)
     target_compile_definitions(ui_test PRIVATE VSTMIC_UI_TESTS)
     target_include_directories(ui_test PRIVATE "${PROJECT_SOURCE_DIR}/tests/integration")
 endif()

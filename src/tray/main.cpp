@@ -45,7 +45,7 @@ class Tray {
     bool preview;
     bool replacing;
     ULONGLONG started = GetTickCount64();
-    std::wstring name = L"Local\\VSTMic.Control." + std::to_wstring(GetCurrentProcessId());
+    std::wstring name = L"Local\\Klasp.Control." + std::to_wstring(GetCurrentProcessId());
     Control control{name.c_str(), true};
     State& state = *control.state;
     ComPtr<IMMDeviceEnumerator> devices;
@@ -93,13 +93,13 @@ class Tray {
                 checkingUI = false;
             return;
         }
-        auto exe = executableDir() / L"VSTMic.UI.exe";
+        auto exe = executableDir() / L"Klasp.UI.exe";
         auto command = L"\"" + exe.wstring() + L"\" " + name;
         STARTUPINFOW startup{sizeof(STARTUPINFOW)};
         PROCESS_INFORMATION pi{};
         if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
                             nullptr, nullptr, &startup, &pi)) {
-            MessageBoxW(nullptr, L"Could not open VSTMic.UI.exe.", L"VSTMic", MB_ICONERROR);
+            MessageBoxW(nullptr, L"Could not open Klasp.UI.exe.", L"Klasp", MB_ICONERROR);
             return;
         }
         CloseHandle(pi.hThread);
@@ -113,7 +113,7 @@ class Tray {
         if (WaitForSingleObject(ui->value, 0) == WAIT_TIMEOUT && !showExistingUI()) {
             int answer = MessageBoxW(nullptr,
                 L"Settings is not responding. Reopen it? Unsaved edits will be lost. Audio will keep running.",
-                L"VSTMic", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+                L"Klasp", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
             if (answer != IDYES || showExistingUI()) {
                 checkingUI = false;
                 return;
@@ -153,7 +153,7 @@ class Tray {
             lastIconColor = color;
             hasIconColor = true;
         }
-        wcsncpy_s(icon.szTip, (L"VSTMic  |  " + text).c_str(), _TRUNCATE);
+        wcsncpy_s(icon.szTip, (L"Klasp  |  " + text).c_str(), _TRUNCATE);
         if (!Shell_NotifyIconW(add ? NIM_ADD : NIM_MODIFY, &icon) && !add)
             Shell_NotifyIconW(NIM_ADD, &icon);
     }
@@ -169,14 +169,14 @@ class Tray {
         display(current.text, current.rgb, add);
         if (!testing && !preview) {
             if (auto alert = deviceAlert.update(next))
-                showNotification(icon, L"VSTMic", alert, NIIF_WARNING);
+                showNotification(icon, L"Klasp", alert, NIIF_WARNING);
         }
     }
 
     void launch() {
         testTicks = 0;
         if (state.phase != Phase::restarting) phase(Phase::loading);
-        auto exe = executableDir() / L"VSTMic.Engine.exe";
+        auto exe = executableDir() / L"Klasp.Engine.exe";
         auto command = L"\"" + exe.wstring() + L"\" --managed saved " + name;
         job = std::make_unique<Handle>(CreateJobObjectW(nullptr, nullptr));
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
@@ -353,13 +353,13 @@ class Tray {
         if (!popup) return;
         auto current = audioStatus(state);
         Diagnostics snapshot(state);
-        auto report = L"VSTMic " VSTMIC_VERSION_WSTR L"  |  " + std::wstring(current.text) +
+        auto report = L"Klasp " VSTMIC_VERSION_WSTR L"  |  " + std::wstring(current.text) +
                       L"\r\nEngine launches    " + std::to_wstring(launches) +
                       L"\r\nLatest engine\r\n" + snapshot.text();
         if (!previousReport.empty()) report += L"\r\nPrevious engine with audio\r\n" + previousReport;
 
-        styled.addHeader(popup, L"VSTMic", VSTMIC_VERSION_WSTR, current.text, current.rgb);
-        styled.addAction(popup, settings, L"&Open VSTMic", false, true, true, L'\uE8A7', 0, true);
+        styled.addHeader(popup, L"Klasp", VSTMIC_VERSION_WSTR, current.text, current.rgb);
+        styled.addAction(popup, settings, L"&Open Klasp", false, true, true, L'\uE8A7', 0, true);
         SetMenuDefaultItem(popup, settings, FALSE);
         styled.addSeparator(popup);
         styled.addAction(popup, mute, L"&Mute microphone", state.mute != 0, false, true, L'\uE720', L'\uF781');
@@ -383,7 +383,7 @@ class Tray {
         auto result = readStartup(registered);
         bool enabled = result == ERROR_SUCCESS && !_wcsicmp(registered.c_str(), command.c_str());
         bool moved = !enabled && registered.starts_with(L'"') &&
-                     registered.ends_with(L"\\VSTMic.exe\" --background") &&
+                     registered.ends_with(L"\\Klasp.exe\" --background") &&
                      registered.find(L'"', 1) == registered.size() - std::wstring_view(L"\" --background").size();
         bool available = !command.empty() && (enabled || moved || result == ERROR_FILE_NOT_FOUND);
         styled.addAction(popup, startup,
@@ -415,12 +415,12 @@ class Tray {
             std::wstring existing;
             auto check = readStartup(existing);
             if (check == result && existing == registered) {
-                check = enabled ? RegDeleteKeyValueW(HKEY_CURRENT_USER, runKey, L"VSTMic")
-                                : RegSetKeyValueW(HKEY_CURRENT_USER, runKey, L"VSTMic", REG_SZ,
+                check = enabled ? RegDeleteKeyValueW(HKEY_CURRENT_USER, runKey, L"Klasp")
+                                : RegSetKeyValueW(HKEY_CURRENT_USER, runKey, L"Klasp", REG_SZ,
                                                   command.c_str(), DWORD((command.size() + 1) * sizeof(wchar_t)));
             } else check = ERROR_RETRY;
             if (check != ERROR_SUCCESS)
-                showNotification(icon, L"VSTMic", L"Could not change sign-in registration. Check Windows startup settings.", NIIF_WARNING);
+                showNotification(icon, L"Klasp", L"Could not change sign-in registration. Check Windows startup settings.", NIIF_WARNING);
         }
         if (action == restart) {
             phase(Phase::restarting);
@@ -513,16 +513,16 @@ LRESULT CALLBACK dispatch(HWND window, UINT msg, WPARAM w, LPARAM l) {
 
 int run(HINSTANCE instance, bool testing, bool preview, bool background) {
     bool takeover = false;
-    Handle mutex(CreateMutexW(nullptr, FALSE, L"Local\\VSTMic.Tray"));
+    Handle mutex(CreateMutexW(nullptr, FALSE, L"Local\\Klasp.Tray"));
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         auto existing = FindWindowW(ipc::trayWindowClass, nullptr);
         if (testing) return 6;
         if (background) return 0;
         auto result = reopenSupervisor(existing, showMenu, [] {
             return MessageBoxW(nullptr,
-                L"VSTMic is not responding. Restart it? Audio will stop briefly and unsaved edits "
+                L"Klasp is not responding. Restart it? Audio will stop briefly and unsaved edits "
                 L"will be lost. The microphone will restart muted.",
-                L"VSTMic recovery", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) == IDYES;
+                L"Klasp recovery", MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) == IDYES;
         });
         if (result == Relaunch::forwarded || result == Relaunch::declined) return 0;
         if (result != Relaunch::replace) throw E_FAIL;
@@ -533,7 +533,7 @@ int run(HINSTANCE instance, bool testing, bool preview, bool background) {
     cls.lpszClassName = ipc::trayWindowClass;
     cls.lpfnWndProc = dispatch;
     if (!RegisterClassW(&cls)) throw E_FAIL;
-    auto window = CreateWindowExW(0, ipc::trayWindowClass, L"VSTMic", 0, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
+    auto window = CreateWindowExW(0, ipc::trayWindowClass, L"Klasp", 0, 0, 0, 0, 0, nullptr, nullptr, instance, nullptr);
     if (!window) throw E_FAIL;
     MSG msg{};
     {
@@ -555,12 +555,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (std::wstring_view(command) == L"--version" || std::wstring_view(command) == L"-v") {
         if (AttachConsole(ATTACH_PARENT_PROCESS)) {
-            constexpr char line[] = "VSTMic " VSTMIC_VERSION_STR "\r\n";
+            constexpr char line[] = "Klasp " VSTMIC_VERSION_STR "\r\n";
             DWORD written = 0;
             WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), line, sizeof(line) - 1, &written, nullptr);
             FreeConsole();
         } else {
-            MessageBoxW(nullptr, L"VSTMic " VSTMIC_VERSION_WSTR, L"VSTMic", MB_ICONINFORMATION);
+            MessageBoxW(nullptr, L"Klasp " VSTMIC_VERSION_WSTR, L"Klasp", MB_ICONINFORMATION);
         }
         return 0;
     }
@@ -571,8 +571,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
     if (FAILED(RoInitialize(RO_INIT_SINGLETHREADED))) return 8;
     int status = 5;
     try { status = run(instance, testing, preview, background); } catch (...) {}
-    if (!testing && status) MessageBoxW(nullptr, L"VSTMic could not start audio. Check the engine files and restart.",
-                                       L"VSTMic", MB_ICONERROR);
+    if (!testing && status) MessageBoxW(nullptr, L"Klasp could not start audio. Check the engine files and restart.",
+                                       L"Klasp", MB_ICONERROR);
     RoUninitialize();
     return status;
 }

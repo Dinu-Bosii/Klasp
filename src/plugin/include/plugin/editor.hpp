@@ -107,7 +107,7 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
     }
     void open() {
         if (!view && !attachView()) {
-            MessageBoxW(hwnd, L"This plugin has no compatible Windows editor.", L"VSTMic", MB_ICONINFORMATION);
+            MessageBoxW(hwnd, L"This plugin has no compatible Windows editor.", L"Klasp", MB_ICONINFORMATION);
             return;
         }
         ShowWindow(hwnd, SW_RESTORE);
@@ -125,7 +125,7 @@ public:
         if (!ctrl) return;
         WNDCLASSW cls{};
         cls.lpfnWndProc = dispatch;
-        cls.lpszClassName = L"VSTMic.PluginEditor";
+        cls.lpszClassName = L"Klasp.PluginEditor";
         cls.hInstance = GetModuleHandleW(nullptr);
         cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         RegisterClassW(&cls);

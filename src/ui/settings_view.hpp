@@ -186,7 +186,7 @@ struct SettingsView : View {
     void flushOnClose() {
         updateSave();
         if (!engine.preview() && !recovering && (saveAt || saveFailed) && !commit(destination, true))
-            MessageBoxW(nullptr, L"Settings could not be saved. Check folder permissions.", L"VSTMic", MB_ICONWARNING);
+            MessageBoxW(nullptr, L"Settings could not be saved. Check folder permissions.", L"Klasp", MB_ICONWARNING);
     }
 
     bool exportConfig(const std::filesystem::path& file, const std::filesystem::path& dir = {}) {
@@ -412,12 +412,12 @@ struct SettingsView : View {
             importItem.Text(L"Import config…");
             exportItem.Text(L"Export config…");
             importItem.Click([this](auto&&, auto&&) {
-                auto file = pickFile(L"VSTMic config (*.vstmic.json)\0*.vstmic.json\0JSON files (*.json)\0*.json\0\0");
+                auto file = pickFile(L"Klasp config (*.klasp.json)\0*.klasp.json\0JSON files (*.json)\0*.json\0\0");
                 if (!file.empty()) importConfig(file);
             });
             exportItem.Click([this](auto&&, auto&&) {
-                auto file = pickFile(L"VSTMic config (*.vstmic.json)\0*.vstmic.json\0JSON files (*.json)\0*.json\0\0",
-                                     true, L"VSTMic.vstmic.json", L"json");
+                auto file = pickFile(L"Klasp config (*.klasp.json)\0*.klasp.json\0JSON files (*.json)\0*.json\0\0",
+                                     true, L"Klasp.klasp.json", L"json");
                 if (!file.empty()) exportConfig(file);
             });
             chainMenu.Items().Append(importItem);
@@ -472,7 +472,7 @@ struct SettingsView : View {
         std::wstring text, tip;
         if (!showMetrics) {
             text = L"WASAPI   /   48 kHz   /   Stereo";
-            tip = L"VSTMic " VSTMIC_VERSION_WSTR L" · WASAPI shared mode · 48 kHz · Stereo\nClick to show live latency, CPU, and memory";
+            tip = L"Klasp " VSTMIC_VERSION_WSTR L" · WASAPI shared mode · 48 kHz · Stereo\nClick to show live latency, CPU, and memory";
         } else {
             if (!force && footerHovered) return;
             const bool activeNow = engine.active();
@@ -503,7 +503,7 @@ struct SettingsView : View {
                 const wchar_t* tag = !lat.pluginCount ? L"no VST3s" :
                                      lat.allMeasured ? L"measured" : L"includes unconfirmed";
                 _snwprintf_s(tipBuf, _TRUNCATE,
-                           L"VSTMic " VSTMIC_VERSION_WSTR L" · Estimated processing latency: ~%.1f ms (30.0 ms buffer + %.1f ms plugins, %s; excludes OS/device I/O)\n"
+                           L"Klasp " VSTMIC_VERSION_WSTR L" · Estimated processing latency: ~%.1f ms (30.0 ms buffer + %.1f ms plugins, %s; excludes OS/device I/O)\n"
                            L"Processes: %u (%u VST3 workers) · %s · %s private (%s working set)\n"
                            L"Click to show audio format",
                            estMs, pluginMs, tag, snap.processes, snap.workers, cpuBuf, memBuf, wsBuf);
@@ -512,7 +512,7 @@ struct SettingsView : View {
                 text = std::wstring(L"Audio off   /   ") + cpuBuf + L"   /   " + memBuf;
                 wchar_t tipBuf[256]{};
                 _snwprintf_s(tipBuf, _TRUNCATE,
-                           L"VSTMic " VSTMIC_VERSION_WSTR L" · Audio engine inactive\n"
+                           L"Klasp " VSTMIC_VERSION_WSTR L" · Audio engine inactive\n"
                            L"Processes: %u (%u VST3 workers) · %s · %s private (%s working set)\n"
                            L"Click to show audio format",
                            snap.processes, snap.workers, cpuBuf, memBuf, wsBuf);

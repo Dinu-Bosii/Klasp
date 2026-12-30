@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $bin = Join-Path $root 'build/windows/bin/Release'
-foreach ($file in 'dsp_test.exe','VSTMic.Plugin.exe','VSTMic.json') {
+foreach ($file in 'dsp_test.exe','Klasp.Plugin.exe','Klasp.json') {
     if (!(Test-Path -LiteralPath (Join-Path $bin $file))) { throw "Missing $bin/$file. Build Release and save your chain first." }
 }
 if (Get-Process -Name dsp_test -ErrorAction SilentlyContinue) { throw 'Another DSP test is running.' }
@@ -59,10 +59,10 @@ public static class SoakPower {
     # Workers resolve snapshots relative to their executable. Never run against live files.
     $private = New-Item -ItemType Directory -Path "$dir/private"
     New-Item -ItemType Directory -Path "$private/PluginState" | Out-Null
-    foreach ($file in 'dsp_test.exe','VSTMic.Plugin.exe','VSTMic.json') {
+    foreach ($file in 'dsp_test.exe','Klasp.Plugin.exe','Klasp.json') {
         Copy-Item -LiteralPath "$bin/$file" -Destination $private
     }
-    $settings = Get-Content -Raw -LiteralPath "$private/VSTMic.json" | ConvertFrom-Json
+    $settings = Get-Content -Raw -LiteralPath "$private/Klasp.json" | ConvertFrom-Json
     foreach ($stage in $settings.chain) {
         if ($stage.type -ne 'vst3' -or $stage.enabled -eq $false) { continue }
         if ($stage.id -notmatch '^[a-f0-9-]{1,64}$') { throw 'Save the plugin chain before testing.' }
@@ -75,7 +75,7 @@ public static class SoakPower {
     while (!$test.HasExited) {
         if (Test-Path "$dir/STOP") { $result = 'CANCELLED'; break }
         if ($clock.Elapsed.TotalSeconds -gt $Seconds + 120) { $result = 'TIMEOUT'; break }
-        $workers = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($test.Id) AND Name='VSTMic.Plugin.exe'"
+        $workers = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($test.Id) AND Name='Klasp.Plugin.exe'"
         $ids = @($test.Id) + @($workers | Select-Object -ExpandProperty ProcessId)
         foreach ($p in Get-Process -Id $ids -ErrorAction SilentlyContinue) {
             if ($p.HasExited) { continue }

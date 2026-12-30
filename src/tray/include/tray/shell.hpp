@@ -42,11 +42,11 @@ inline std::wstring startupCommand() {
 
 inline LONG readStartup(std::wstring& value) {
     DWORD bytes = 0;
-    auto result = RegGetValueW(HKEY_CURRENT_USER, runKey, L"VSTMic", RRF_RT_REG_SZ,
+    auto result = RegGetValueW(HKEY_CURRENT_USER, runKey, L"Klasp", RRF_RT_REG_SZ,
                                nullptr, nullptr, &bytes);
     if (result != ERROR_SUCCESS || bytes < sizeof(wchar_t)) return result;
     std::wstring data(bytes / sizeof(wchar_t), L'\0');
-    result = RegGetValueW(HKEY_CURRENT_USER, runKey, L"VSTMic", RRF_RT_REG_SZ,
+    result = RegGetValueW(HKEY_CURRENT_USER, runKey, L"Klasp", RRF_RT_REG_SZ,
                           nullptr, data.data(), &bytes);
     if (result == ERROR_SUCCESS) {
         while (!data.empty() && data.back() == L'\0') data.pop_back();

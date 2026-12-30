@@ -32,10 +32,10 @@ class ProcessMetrics {
     }
 
     static bool isVstmicProcess(const wchar_t* exeName) {
-        return !_wcsicmp(exeName, L"VSTMic.exe") ||
-               !_wcsicmp(exeName, L"VSTMic.UI.exe") ||
-               !_wcsicmp(exeName, L"VSTMic.Engine.exe") ||
-               !_wcsicmp(exeName, L"VSTMic.Plugin.exe");
+        return !_wcsicmp(exeName, L"Klasp.exe") ||
+               !_wcsicmp(exeName, L"Klasp.UI.exe") ||
+               !_wcsicmp(exeName, L"Klasp.Engine.exe") ||
+               !_wcsicmp(exeName, L"Klasp.Plugin.exe");
     }
 
 public:
@@ -90,7 +90,7 @@ public:
             if (dir.size() != ownDir.size() || _wcsnicmp(dir.data(), ownDir.c_str(), dir.size()) != 0) continue;
 
             ++result.processes;
-            if (!_wcsicmp(pe.szExeFile, L"VSTMic.Plugin.exe")) ++result.workers;
+            if (!_wcsicmp(pe.szExeFile, L"Klasp.Plugin.exe")) ++result.workers;
 
             FILETIME c{}, e{}, k{}, u{};
             if (GetProcessTimes(proc.h, &c, &e, &k, &u)) {
@@ -123,13 +123,13 @@ public:
 
     static bool loadPreference() {
         DWORD value = 0, bytes = sizeof(value);
-        return RegGetValueW(HKEY_CURRENT_USER, L"Software\\VSTMic", L"ShowMetrics",
+        return RegGetValueW(HKEY_CURRENT_USER, L"Software\\Klasp", L"ShowMetrics",
                             RRF_RT_REG_DWORD, nullptr, &value, &bytes) == ERROR_SUCCESS && value != 0;
     }
 
     static void savePreference(bool show) {
         DWORD value = show ? 1u : 0u;
-        RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\VSTMic", L"ShowMetrics",
+        RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\Klasp", L"ShowMetrics",
                         REG_DWORD, &value, sizeof(value));
     }
 };

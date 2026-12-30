@@ -19,18 +19,18 @@ jobs:
       - run: |
           $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $Matches[1] } else { '0.0.0-dev' }
           iscc "/DAppVersion=$ver" scripts/installer.iss
-          foreach ($f in 'VSTMic-windows-x64.zip', 'VSTMic-Setup-x64.exe') {
+          foreach ($f in 'Klasp-windows-x64.zip', 'Klasp-Setup-x64.exe') {
             $hash = (Get-FileHash "build/$f" -Algorithm SHA256).Hash.ToLower()
             "$hash  $f" | Set-Content -NoNewline "build/$f.sha256"
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: VSTMic-windows-x64
+          name: Klasp-windows-x64
           path: |
-            build/VSTMic-windows-x64.zip
-            build/VSTMic-windows-x64.zip.sha256
-            build/VSTMic-Setup-x64.exe
-            build/VSTMic-Setup-x64.exe.sha256
+            build/Klasp-windows-x64.zip
+            build/Klasp-windows-x64.zip.sha256
+            build/Klasp-Setup-x64.exe
+            build/Klasp-Setup-x64.exe.sha256
           if-no-files-found: error
 
   publish:
@@ -42,8 +42,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: VSTMic-windows-x64
+          name: Klasp-windows-x64
           path: dist
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" dist/VSTMic-Setup-x64.exe dist/VSTMic-Setup-x64.exe.sha256 dist/VSTMic-windows-x64.zip dist/VSTMic-windows-x64.zip.sha256 --generate-notes
+        run: gh release create "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" dist/Klasp-Setup-x64.exe dist/Klasp-Setup-x64.exe.sha256 dist/Klasp-windows-x64.zip dist/Klasp-windows-x64.zip.sha256 --generate-notes

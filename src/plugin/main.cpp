@@ -23,7 +23,7 @@ static void run(Channel& channel, const wchar_t* path, const wchar_t* id) {
         Snapshot snapshot(id, provider.getComponentPtr().get(), provider.getControllerPtr().get(),
                           &channel.block->stateWarning);
         auto editor = owned(new Editor(provider.getControllerPtr().get(),
-                                       std::filesystem::path(path).stem().wstring() + L"  |  VSTMic", snapshot,
+                                       std::filesystem::path(path).stem().wstring() + L"  |  Klasp", snapshot,
                                        &channel.block->editorBusy, &channel.block->editorActivity));
         serve(channel, provider.getComponentPtr().get(), *editor, snapshot);
         return;

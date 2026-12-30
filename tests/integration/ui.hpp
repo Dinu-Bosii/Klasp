@@ -55,7 +55,7 @@ void verifySettings(SettingsView& view) {
     view.saveIfDue(1700);
     if (vstmic::readSettings(view.destination).inputGain != -3.5 || restarts != 1)
         throw hresult_error(E_FAIL, L"Autosave");
-    auto name = L"Local\\VSTMic.UI.Test." + std::to_wstring(GetCurrentProcessId());
+    auto name = L"Local\\Klasp.UI.Test." + std::to_wstring(GetCurrentProcessId());
     vstmic::Control peer(name.c_str(), true);
     peer.state->active = 1;
     view.engine.connect(name.c_str());
@@ -227,7 +227,7 @@ void verifySettings(SettingsView& view) {
             (L"vstmic-import-stage-" + std::to_wstring(GetCurrentProcessId()));
         auto srcState = tempDir / L"src";
         auto dstState = tempDir / L"dst";
-        auto dstSettings = tempDir / L"VSTMic.json";
+        auto dstSettings = tempDir / L"Klasp.json";
         std::filesystem::create_directories(srcState);
         std::filesystem::create_directories(dstState);
         {
@@ -240,7 +240,7 @@ void verifySettings(SettingsView& view) {
             snap.write(reinterpret_cast<const char*>(payload), sizeof payload);
             snap.write(reinterpret_cast<const char*>(&hash), sizeof hash);
         }
-        auto presetFile = tempDir / L"test.vstmic.json";
+        auto presetFile = tempDir / L"test.klasp.json";
         vstmic::Session srcSession;
         srcSession.stages.push_back({L"vst3", L"C:\\NonExistent\\StagedDemo.vst3", true, {}, L"seed-id"});
         vstmic::exportPreset(presetFile, srcSession, srcState);

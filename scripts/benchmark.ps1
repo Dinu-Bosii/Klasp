@@ -1,15 +1,15 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-Reproducible baseline performance benchmark for VSTMic.
+Reproducible baseline performance benchmark for Klasp.
 
 .DESCRIPTION
 Measures:
 1. Built-in DSP chain timing (dsp_test.exe --soak in an isolated default-chain folder)
-2. Saved chain DSP timing (dsp_test.exe --soak against a copy of saved VSTMic.json, if present)
+2. Saved chain DSP timing (dsp_test.exe --soak against a copy of saved Klasp.json, if present)
 3. Raw WASAPI virtual-cable round-trip latency (cable_test.exe --latency, when -IncludeCable is set)
-4. Live VSTMic process-tree CPU, memory, handles, and threads across supervisor (VSTMic),
-   UI (VSTMic.UI), engine (VSTMic.Engine), and plugin workers (VSTMic.Plugin), when -SampleLive is set.
+4. Live Klasp process-tree CPU, memory, handles, and threads across supervisor (Klasp),
+   UI (Klasp.UI), engine (Klasp.Engine), and plugin workers (Klasp.Plugin), when -SampleLive is set.
 #>
 param(
     [ValidateRange(5, 600)][int]$SoakSeconds = 15,
@@ -25,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $bin = if ($BinDir) { $BinDir } else { Join-Path $root 'build/windows/bin/Release' }
 
-foreach ($exe in 'dsp_test.exe', 'VSTMic.Plugin.exe') {
+foreach ($exe in 'dsp_test.exe', 'Klasp.Plugin.exe') {
     if (!(Test-Path -LiteralPath (Join-Path $bin $exe))) {
         throw "Missing $exe in $bin. Build Release first."
     }
@@ -34,7 +34,7 @@ foreach ($exe in 'dsp_test.exe', 'VSTMic.Plugin.exe') {
 $os = [System.Environment]::OSVersion.VersionString
 $cores = [Environment]::ProcessorCount
 $rev = (git -C $root rev-parse --short HEAD 2>$null)
-Write-Host "=== VSTMic Performance Benchmark ==="
+Write-Host "=== Klasp Performance Benchmark ==="
 Write-Host "Date:   $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')"
 Write-Host "Commit: $rev | Cores: $cores | OS: $os"
 Write-Host ""
@@ -44,8 +44,8 @@ function Run-IsolatedSoak([string]$Label, [string]$ConfigPath) {
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
         Copy-Item -LiteralPath (Join-Path $bin 'dsp_test.exe') -Destination $tmp
-        Copy-Item -LiteralPath (Join-Path $bin 'VSTMic.Plugin.exe') -Destination $tmp
-        Copy-Item -LiteralPath $ConfigPath -Destination (Join-Path $tmp 'VSTMic.json')
+        Copy-Item -LiteralPath (Join-Path $bin 'Klasp.Plugin.exe') -Destination $tmp
+        Copy-Item -LiteralPath $ConfigPath -Destination (Join-Path $tmp 'Klasp.json')
         Write-Host "--- DSP Soak: $Label (${SoakSeconds}s) ---"
         & (Join-Path $tmp 'dsp_test.exe') --soak $SoakSeconds
         Write-Host "Exit code: $LASTEXITCODE"
@@ -58,7 +58,7 @@ function Run-IsolatedSoak([string]$Label, [string]$ConfigPath) {
 if (!$SkipSoak) {
     Run-IsolatedSoak 'Built-in defaults only (HPF + Shelf + Compressor)' (Join-Path $root 'src/config/defaults.json')
 
-    $savedConfig = Join-Path $bin 'VSTMic.json'
+    $savedConfig = Join-Path $bin 'Klasp.json'
     if (Test-Path -LiteralPath $savedConfig) {
         Run-IsolatedSoak 'Saved chain (fresh workers, default plugin state)' $savedConfig
     }
@@ -76,9 +76,9 @@ if ($IncludeCable) {
 
 if ($SampleLive) {
     Write-Host "--- Live Process-Tree Resource Sample (warmup ${WarmupSeconds}s, sample ${LiveSeconds}s) ---"
-    $running = Get-Process -Name 'VSTMic*' -ErrorAction SilentlyContinue
+    $running = Get-Process -Name 'Klasp*' -ErrorAction SilentlyContinue
     if (!$running) {
-        Write-Warning "No VSTMic processes running. Launch VSTMic.exe first to sample live resources."
+        Write-Warning "No Klasp processes running. Launch Klasp.exe first to sample live resources."
     } else {
         Start-Sleep -Seconds $WarmupSeconds
         $prev = @{}
@@ -86,7 +86,7 @@ if ($SampleLive) {
         $clock = [Diagnostics.Stopwatch]::StartNew()
         for ($tick = 0; $tick -le $LiveSeconds; $tick++) {
             $now = $clock.Elapsed.TotalSeconds
-            $procs = Get-Process -Name 'VSTMic*' -ErrorAction SilentlyContinue
+            $procs = Get-Process -Name 'Klasp*' -ErrorAction SilentlyContinue
             $totalCpu = 0.0; $totalPriv = 0.0; $totalWs = 0.0; $totalHandles = 0; $totalThreads = 0
             $haveCpu = $false
             foreach ($p in $procs) {

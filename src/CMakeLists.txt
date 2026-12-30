@@ -28,23 +28,23 @@ add_library(vst3_loader STATIC
     "${hosting}/plugprovider.cpp")
 target_compile_features(vst3_loader PRIVATE cxx_std_17)
 target_link_libraries(vst3_loader PUBLIC sdk_hosting ole32 shell32)
-add_executable(VSTMic.Plugin plugin/main.cpp)
-target_link_libraries(VSTMic.Plugin PRIVATE vstmic_plugin vstmic_platform avrt vst3_loader)
-add_executable(VSTMic.Engine engine/main.cpp)
-target_link_libraries(VSTMic.Engine PRIVATE vstmic_engine vstmic_platform avrt ole32 uuid windowsapp)
-add_dependencies(VSTMic.Engine VSTMic.Plugin)
-add_custom_command(TARGET VSTMic.Engine POST_BUILD
-    COMMAND ${CMAKE_COMMAND} "-Ddestination=$<TARGET_FILE_DIR:VSTMic.Engine>/VSTMic.json"
+add_executable(Klasp.Plugin plugin/main.cpp)
+target_link_libraries(Klasp.Plugin PRIVATE vstmic_plugin vstmic_platform avrt vst3_loader)
+add_executable(Klasp.Engine engine/main.cpp)
+target_link_libraries(Klasp.Engine PRIVATE vstmic_engine vstmic_platform avrt ole32 uuid windowsapp)
+add_dependencies(Klasp.Engine Klasp.Plugin)
+add_custom_command(TARGET Klasp.Engine POST_BUILD
+    COMMAND ${CMAKE_COMMAND} "-Ddestination=$<TARGET_FILE_DIR:Klasp.Engine>/Klasp.json"
             -P "${PROJECT_SOURCE_DIR}/cmake/InstallDefaults.cmake"
     VERBATIM)
 
-add_executable(VSTMic WIN32 tray/main.cpp)
-target_link_libraries(VSTMic PRIVATE vstmic_tray vstmic_config vstmic_devices ole32 uuid shell32 user32 advapi32 gdi32 windowsapp)
-add_dependencies(VSTMic VSTMic.Engine)
+add_executable(Klasp WIN32 tray/main.cpp)
+target_link_libraries(Klasp PRIVATE vstmic_tray vstmic_config vstmic_devices ole32 uuid shell32 user32 advapi32 gdi32 windowsapp)
+add_dependencies(Klasp Klasp.Engine)
 add_subdirectory(ui)
-add_dependencies(VSTMic VSTMic.UI)
+add_dependencies(Klasp Klasp.UI)
 
-foreach(app IN ITEMS VSTMic VSTMic.UI VSTMic.Engine VSTMic.Plugin)
+foreach(app IN ITEMS Klasp Klasp.UI Klasp.Engine Klasp.Plugin)
     target_sources(${app} PRIVATE "${PROJECT_SOURCE_DIR}/assets/VSTMic.rc")
     target_include_directories(${app} PRIVATE "${PROJECT_SOURCE_DIR}/assets" "${CMAKE_BINARY_DIR}/generated")
 endforeach()

@@ -281,7 +281,7 @@ int checkDelay() {
 
 // Opt-in real module timing check. No instance ID, snapshots or WASAPI.
 int measure(const wchar_t* module) {
-    Worker worker(module, L"VSTMic.Plugin.exe");
+    Worker worker(module, L"Klasp.Plugin.exe");
     if (!worker.wait(30000)) return 25;
     std::wcout << module << L" reports " << worker.latency() << L" frames\n";
     DelayProbe probe;

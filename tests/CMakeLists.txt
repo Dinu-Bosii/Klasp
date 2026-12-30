@@ -22,7 +22,7 @@ target_link_libraries(cable_test PRIVATE vstmic_options vstmic_platform avrt ole
 
 add_executable(dsp_test integration/chain.cpp)
 target_link_libraries(dsp_test PRIVATE vstmic_options vstmic_engine vstmic_platform windowsapp avrt ole32)
-add_dependencies(dsp_test VSTMic.Plugin)
+add_dependencies(dsp_test Klasp.Plugin)
 add_test(NAME engine.chain COMMAND dsp_test)
 
 add_executable(pipeline_test unit/pipeline.cpp)
@@ -35,7 +35,7 @@ set_tests_properties(ui.settings PROPERTIES TIMEOUT 20)
 
 add_executable(editor_test manual/editor.cpp)
 target_link_libraries(editor_test PRIVATE vstmic_options vstmic_engine ole32 user32)
-add_dependencies(editor_test VSTMic.Plugin)
+add_dependencies(editor_test Klasp.Plugin)
 
 add_executable(state_test manual/state.cpp)
 target_link_libraries(state_test PRIVATE vstmic_options vstmic_plugin vstmic_platform vstmic_ipc avrt vst3_loader)

@@ -34,7 +34,7 @@ void readParams(json::JsonObject const& json, Settings& s) {
 void validateSession(const Session& s) {
     for (auto db : {s.inputGain, s.outputGain})
         if (!(db >= -60 && db <= 18)) throw std::runtime_error("Invalid gain");
-    if (s.stages.size() > 256) throw std::runtime_error("Too many stages in VSTMic.json");
+    if (s.stages.size() > 256) throw std::runtime_error("Too many stages in Klasp.json");
     for (size_t i = 0; i < s.stages.size(); ++i) {
         const auto& stage = s.stages[i];
         if (stage.kind == L"vst3") {
@@ -79,7 +79,7 @@ Session parseSettings(std::string_view text) {
         s.input = obj.GetNamedString(L"input");
         s.output = obj.GetNamedString(L"output");
         auto chain = obj.GetNamedArray(L"chain");
-        if (chain.Size() > 256) throw std::runtime_error("Too many stages in VSTMic.json");
+        if (chain.Size() > 256) throw std::runtime_error("Too many stages in Klasp.json");
         for (auto value : chain) {
             auto entry = value.GetObject();
             Stage stage{std::wstring(entry.GetNamedString(L"type")), {}};
@@ -95,7 +95,7 @@ Session parseSettings(std::string_view text) {
         }
         validateSession(s);
     } catch (const winrt::hresult_error&) {
-        throw std::runtime_error("Invalid JSON or field type in VSTMic.json");
+        throw std::runtime_error("Invalid JSON or field type in Klasp.json");
     }
     return s;
 }
@@ -138,17 +138,17 @@ std::filesystem::path settingsPath() {
             }
             exe.resize(std::min<size_t>(exe.size() * 2, 32768));
         }
-        return std::filesystem::path(exe).parent_path() / L"VSTMic.json";
+        return std::filesystem::path(exe).parent_path() / L"Klasp.json";
     }();
     return path;
 }
 
 Session readSettings(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error("Cannot open VSTMic.json");
+    if (!file) throw std::runtime_error("Cannot open Klasp.json");
     std::error_code ec;
     auto sz = std::filesystem::file_size(path, ec);
-    if (ec || sz > 1024 * 1024) throw std::runtime_error("Invalid VSTMic.json size");
+    if (ec || sz > 1024 * 1024) throw std::runtime_error("Invalid Klasp.json size");
     std::string text(std::istreambuf_iterator<char>{file}, {});
     if (text.starts_with("\xEF\xBB\xBF")) text.erase(0, 3);
     return parseSettings(text);
@@ -280,7 +280,7 @@ std::string serializePreset(const Session& s, const std::filesystem::path& state
     using namespace winrt::Windows::Data::Json;
     auto gainDb = [](double db) { return db == 0 ? 0.0 : db; };
     JsonObject obj;
-    obj.SetNamedValue(L"format", JsonValue::CreateStringValue(L"vstmic-preset"));
+    obj.SetNamedValue(L"format", JsonValue::CreateStringValue(L"klasp-preset"));
     obj.SetNamedValue(L"version", JsonValue::CreateNumberValue(1));
     obj.SetNamedValue(L"inputGain", JsonValue::CreateNumberValue(gainDb(s.inputGain)));
     obj.SetNamedValue(L"outputGain", JsonValue::CreateNumberValue(gainDb(s.outputGain)));
@@ -325,7 +325,7 @@ Preset parsePreset(std::string_view text) {
     Preset preset;
     try {
         auto obj = json::JsonObject::Parse(winrt::to_hstring(text));
-        if (obj.GetNamedString(L"format") != L"vstmic-preset" || obj.GetNamedNumber(L"version") != 1)
+        if (obj.GetNamedString(L"format") != L"klasp-preset" || obj.GetNamedNumber(L"version") != 1)
             throw std::runtime_error("Unsupported preset format");
         if (obj.HasKey(L"inputGain")) preset.inputGain = obj.GetNamedNumber(L"inputGain");
         if (obj.HasKey(L"outputGain")) preset.outputGain = obj.GetNamedNumber(L"outputGain");
