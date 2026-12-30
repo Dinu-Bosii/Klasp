@@ -47,6 +47,7 @@ int route(IMMDevice* mic, IMMDevice* cable, unsigned probe, bool effects, State&
     check(input.client->Start());
     check(output.client->Start());
     const auto start = GetTickCount64();
+    CaptureStats captureStats{};
     for (;;) {
         if (state.stop) break;
         if (probe && GetTickCount64() - start >= probe) break;
@@ -57,7 +58,7 @@ int route(IMMDevice* mic, IMMDevice* cable, unsigned probe, bool effects, State&
         audio->drain();
         capture(source.Get(), input.capacity, [&](const float* samples, unsigned n) {
             audio->submit(samples, n, [&] { SetEvent(work.handle); });
-        });
+        }, &captureStats);
         if (result != WAIT_OBJECT_0 + 1) continue;
         UINT32 padding;
         check(output.client->GetCurrentPadding(&padding));
@@ -79,10 +80,12 @@ int route(IMMDevice* mic, IMMDevice* cable, unsigned probe, bool effects, State&
     const auto stats = audio->stats();
     std::wcout << L"Dry fallback frames: " << stats.fallback << L", DSP queue drops: " << stats.lost
                << L", expired frames: " << stats.expired << L'\n';
-    std::wcout << L"Underruns: " << stats.underruns << L", dropped frames: " << stats.drops << L'\n';
+    std::wcout << L"Underruns: " << stats.underruns << L", dropped frames: " << stats.drops
+               << L", capture discontinuities: " << captureStats.discontinuities
+               << L" (startup " << captureStats.startupDiscontinuities << L")\n";
     std::wcout << L"Blocks: " << blocks << L", input peak: " << stats.inputPeak
                << L", output peak: " << stats.outputPeak << L'\n';
-    bool ok = !dspFailed && chain.report() && blocks && stats.healthy();
+    bool ok = !dspFailed && chain.report() && blocks && stats.healthy() && captureStats.discontinuities == 0;
     return (dspFailed || (probe && !ok)) ? 2 : 0;
 }
 

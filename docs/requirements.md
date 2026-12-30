@@ -7,7 +7,7 @@ These are design goals. See the [README](../README.md) for available features, t
 ## Routing and effects
 
 - Let people choose a capture device and a playback destination. Require an explicit selection on first use. Never switch to a different microphone automatically.
-- Support headphones, virtual audio cables and interfaces with loopback through Windows audio endpoints. Keep self-monitoring opt-in.
+- Support headphones, virtual audio cables and interfaces with loopback through Windows audio endpoints. Klasp does not install a virtual microphone; select a virtual audio cable or loopback playback endpoint as **Output** and choose its matching recording endpoint in the receiving app. Keep self-monitoring opt-in.
 - Start with an empty chain. Offer built-in high-pass filter, high shelf, compressor, and limiter effects. Allow any stage to be added, moved, disabled, or removed. Load third-party VST3 effects only when selected.
 - Save one configuration with the device IDs, ordered chain and bypass settings. Keep separate plugin snapshots for each instance. Offer recovery from a valid backup.
 - Show levels and clipping at the input, output and each effect. Identify unavailable devices and failed plugins.
@@ -37,7 +37,7 @@ Expose queue losses, fallback frames, underruns, per-plugin bypass reasons and m
 
 ## Roadmap (v1.0 scope)
 
-Klasp v0.4.5 includes tray diagnostics, live effect controls, autosave, configuration import and export, per-instance reset, resource and latency readouts, and device alerts. The installer downloads missing runtimes on demand.
+Klasp v0.5.0 includes tray diagnostics, live effect controls, autosave, configuration import and export, per-instance reset, resource and latency readouts, and device alerts. The installer downloads missing runtimes on demand.
 
 The [eight-hour synthetic soak](reliability.md#2026-12-22--eight-hour-synthetic-soak), [live hardware continuity checks](reliability.md#2026-12-22--live-hardware-continuity-verification), and [performance benchmark baseline](reliability.md#2026-12-24--performance-benchmark-baseline) passed. Windows CI builds Release, runs tests except the interactive WinUI settings test (which passes locally), and publishes both `Klasp-Setup-x64.exe` and `Klasp-windows-x64.zip` with SHA-256 checksums.
 

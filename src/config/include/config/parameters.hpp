@@ -3,6 +3,8 @@
 #include <string_view>
 
 namespace vstmic {
+inline constexpr unsigned limiterLookaheadFrames = 144; // 3 ms at 48 kHz
+
 struct Settings {
     double highPassHz = 80;
     double shelfHz = 7500;

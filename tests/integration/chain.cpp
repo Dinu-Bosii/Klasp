@@ -192,5 +192,34 @@ int main(int argc, char** argv) {
         if (isStereo48kFloat(wrongRate) || isStereo48kFloat(mono) ||
             isStereo48kFloat(pcm16) || isStereo48kFloat(extPcm.Format)) return 42;
     }
+    // Item 5: Enabling limiter lookahead during global bypass must not repeat a transient.
+    {
+        State bState{};
+        bState.bypass = 1;
+        Session bSession;
+        bSession.stages.push_back({L"limiter", {}, true, {}});
+        SignalChain bChain(bState, bSession, true);
+        AudioTransport transport(bState);
+        auto process = [&](auto& packet, unsigned frames, auto submitted) {
+            return bChain.process(packet.data(), frames, submitted);
+        };
+        int peaks = 0;
+        for (int block = 0; block < 12; ++block) {
+            if (block == 6) {
+                Settings p{};
+                p.limiterLookahead = 1;
+                bState.params[0].publish(p, 0);
+            }
+            samples.fill(0.f);
+            if (block == 5) { samples[400 * 2] = 0.5f; samples[400 * 2 + 1] = 0.5f; }
+            transport.submit(samples.data(), 480, [] {});
+            while (transport.processOne(process)) {}
+            transport.drain();
+            const float* out = transport.render(480);
+            for (unsigned i = 0; i < 480; ++i)
+                if (out[2 * i] > 0.25f) ++peaks;
+        }
+        if (peaks != 1) return 43;
+    }
     return 0;
 }

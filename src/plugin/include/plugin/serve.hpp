@@ -85,6 +85,9 @@ inline void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
             SetEvent(ipc.ready.value);
             HANDLE work[]{ipc.request.value, editor.flush.value};
             unsigned applied = 0;
+            unsigned batchRev = 0;
+            bool batchComplete = false;
+            bool hasPending = false;
             data.inputParameterChanges = &params;
             for (;;) {
                 auto wake = WaitForMultipleObjects(2, work, FALSE, INFINITE);
@@ -94,13 +97,17 @@ inline void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
                 if (n > Block::limit) break;
                 if (n) editor.noteAudioPacket();
                 const bool change = n && editor.takeLatencyChange();
-                auto revision = editor.pendingRevision();
-                params.clearQueue();
-                editor.changes.transferChangesTo(params);
-                if (revision != applied) block.parameterRevision.increment();
+                if (!hasPending) {
+                    params.clearQueue();
+                    unsigned rev = editor.pendingRevision();
+                    batchComplete = editor.changes.transferTo(params, 256, batchRev, rev);
+                    hasPending = params.getParameterCount() > 0;
+                }
+                if (batchComplete && batchRev != applied) block.parameterRevision.increment();
                 if (change || !n) {
                     // A split controller delivers its edit through process().
                     // Flush before reactivation without advancing the audio stream.
+                    bool delivered = true;
                     if (params.getParameterCount()) {
                         if (n) {
                             ProcessData flushData{};
@@ -108,18 +115,24 @@ inline void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
                             flushData.symbolicSampleSize = kSample32;
                             flushData.numSamples = 0;
                             flushData.inputParameterChanges = &params;
-                            // Some plugins reject 0-sample flushes; let reactivation proceed.
-                            processor->process(flushData);
+                            // Some plugins reject 0-sample flushes; keep pending edits for the next normal call.
+                            delivered = processor->process(flushData) == kResultOk;
                         } else {
                             data.numSamples = 64;
                             input.silenceFlags = output.silenceFlags = 0;
                             for (auto channel : in) std::fill_n(channel, 64, 0.f);
                             if (processor->process(data) != kResultOk) break;
                         }
-                        params.clearQueue();
+                        if (delivered) {
+                            params.clearQueue();
+                            hasPending = false;
+                        }
                     }
-                    applied = revision;
-                    editor.markApplied(revision);
+                    if (delivered && batchComplete) {
+                        applied = batchRev;
+                        editor.markApplied(batchRev);
+                        batchComplete = false;
+                    }
                     if (flush) continue;
                     if (!n) break;
                     processor->setProcessing(false);
@@ -136,9 +149,12 @@ inline void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
                     out[0][i] = out[1][i] = 0;
                 }
                 if (processor->process(data) != kResultOk) break;
-                if (revision != applied) {
-                    applied = revision;
-                    editor.markApplied(revision);
+                params.clearQueue();
+                hasPending = false;
+                if (batchComplete && batchRev != applied) {
+                    applied = batchRev;
+                    editor.markApplied(batchRev);
+                    batchComplete = false;
                 }
                 for (unsigned i = 0; i < n; ++i) {
                     block.output[i * 2] = out[0][i];

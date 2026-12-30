@@ -4,12 +4,50 @@
 #include "ipc/shared_word.hpp"
 #include "plugin/snapshot.hpp"
 #include <atomic>
+#include <mutex>
+#include <vector>
 #include "pluginterfaces/gui/iplugview.h"
 #include "public.sdk/source/vst/hosting/parameterchanges.h"
 
 namespace vstmic {
 using namespace Steinberg;
 using namespace Steinberg::Vst;
+
+// Coalescing parameter transfer: controller updates in place without dropping
+// final values under heavy bursts; audio thread pops up to preallocated limit
+// with try_to_lock and zero heap allocations.
+class ParamTransfer {
+    struct Entry { ParamID id; ParamValue value; };
+    std::mutex mutex;
+    std::vector<Entry> pending;
+    unsigned submittedRev = 0;
+public:
+    void add(ParamID id, ParamValue value) {
+        std::lock_guard lock(mutex);
+        for (auto& e : pending) {
+            if (e.id == id) { e.value = value; return; }
+        }
+        pending.push_back({id, value});
+    }
+    bool transferTo(ParameterChanges& dest, size_t limit, unsigned& outRev, unsigned submitted) {
+        std::unique_lock lock(mutex, std::try_to_lock);
+        if (!lock.owns_lock()) return false;
+        size_t count = 0;
+        while (!pending.empty() && count < limit) {
+            auto e = pending.back();
+            pending.pop_back();
+            int32 idx = 0;
+            if (auto* q = dest.addParameterData(e.id, idx))
+                q->addPoint(0, e.value, idx);
+            ++count;
+        }
+        if (pending.empty()) {
+            outRev = submitted;
+            return true;
+        }
+        return false;
+    }
+};
 
 // Controller and view stay on the worker's STA. Only the parameter queue
 // crosses into the processor thread.
@@ -115,7 +153,7 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
     }
 public:
     Handle flush{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
-    ParameterChangeTransfer changes{4096};
+    ParamTransfer changes;
     unsigned pendingRevision() const { return submitted.load(); }
     void markApplied(unsigned revision) { applied.store(revision); }
     void noteAudioPacket() { lastPacketAt.store(GetTickCount64(), std::memory_order_relaxed); }
@@ -158,8 +196,8 @@ public:
     }
     tresult PLUGIN_API beginEdit(ParamID) override { return kResultOk; }
     tresult PLUGIN_API performEdit(ParamID id, ParamValue value) override {
-        changes.addChange(id, value, 0);
-        ++submitted;
+        changes.add(id, value);
+        submitted.fetch_add(1, std::memory_order_release);
         if (!restoring) {
             edited = true;
             if (hwnd) SetTimer(hwnd, 1, 500, nullptr);

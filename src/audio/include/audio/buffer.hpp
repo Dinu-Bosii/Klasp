@@ -9,7 +9,7 @@ class Buffer {
     static constexpr unsigned fade = 240;
     std::array<float, 4800 + maxDelay> history{};
     std::array<unsigned, 4800> latency{};
-    unsigned previousDelay = 0, mix = fade;
+    unsigned dryDelay = 0, mix = fade;
     bool started = false;
     std::array<float, 4800> data{};
     std::array<float, 4800> wet{};
@@ -78,7 +78,9 @@ public:
             if (primed) {
                 auto next = (read + 1) % data.size();
                 if (!bypass && !ready[read]) ++fallback;
-                if (ready[read]) previousDelay = latency[read];
+                // Only update dry delay when output is 100% wet so delay changes
+                // during bypass or fallback never repeat or skip dry audio.
+                if (mix == fade && ready[read]) dryDelay = latency[read];
                 // Match the source frame of the processed packet, including
                 // when the next packet is missing or the ring has wrapped.
                 const size_t frame = written - count;
@@ -88,9 +90,8 @@ public:
                 else if (bypass && mix) --mix;
                 else if (!bypass && mix < fade) ++mix;
                 auto value = [&](size_t i, size_t position) {
-                    const unsigned delay = ready[i] ? latency[i] : previousDelay;
-                    const float dry = delay && position >= delay ?
-                        history[(position - delay) % history.size()] : data[i];
+                    const float dry = dryDelay && position >= dryDelay ?
+                        history[(position - dryDelay) % history.size()] : data[i];
                     return ready[i] ? std::lerp(dry, wet[i], float(mix)/fade) : dry;
                 };
                 sample = std::lerp(value(read, frame), value(next, frame + 1), float(phase));

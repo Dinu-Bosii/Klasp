@@ -109,6 +109,12 @@ public:
         }
     }
 
+    ~SignalChain() {
+        for (auto& node : nodes)
+            if (auto plugin = std::get_if<Plugin>(&node.processor))
+                (*plugin)->beginStop();
+    }
+
     void waitForProbe() const {
         for (auto& node : nodes)
             if (node.enabled)
@@ -142,6 +148,7 @@ public:
                 auto& effect = std::get<Plugin>(node.processor);
                 const bool starting = !node.enabled || effect->loading();
                 bool ok = effect->process(samples, frames, remainingMs(submitted, Clock::now()), stageEnabled);
+                warning = std::max(warning, effect->stateWarning());
                 if (!stageEnabled && node.enabled && node.slot)
                     state.plugins[node.slot - state.stage].latency = 0;
                 node.enabled = stageEnabled;
@@ -155,7 +162,6 @@ public:
                 }
                 bool failed = !ok;
                 bool loading = failed && starting;
-                warning = std::max(warning, effect->stateWarning());
                 latency += effect->latency();
                 if (failed && !loading) ++faults;
                 if (node.slot) {

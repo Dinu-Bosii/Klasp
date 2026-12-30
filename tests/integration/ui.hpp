@@ -268,5 +268,242 @@ void verifySettings(SettingsView& view) {
         std::filesystem::remove_all(tempDir);
         if (!persisted) throw hresult_error(E_FAIL, L"Deferred preset snapshot persistence");
     }
+    // Item 1: Ambiguous legacy microphone names must not auto-select in either order.
+    {
+        auto prevInputs = view.routingView.inputs;
+        auto prevOutputs = view.routingView.outputs;
+        std::vector<Endpoint> a{{L"USB Mic", L"id-1", {}}, {L"USB Mic", L"id-2", {}}};
+        view.routingView.populate(view.get<ComboBox>(L"MicDevice"), a, L"USB Mic");
+        if (view.get<ComboBox>(L"MicDevice").SelectedIndex() != -1)
+            throw hresult_error(E_FAIL, L"Ambiguous legacy mic name auto-selected (order 1)");
+        std::vector<Endpoint> b{{L"USB Mic", L"id-2", {}}, {L"USB Mic", L"id-1", {}}};
+        view.routingView.populate(view.get<ComboBox>(L"MicDevice"), b, L"USB Mic");
+        if (view.get<ComboBox>(L"MicDevice").SelectedIndex() != -1)
+            throw hresult_error(E_FAIL, L"Ambiguous legacy mic name auto-selected (order 2)");
+        view.routingView.populate(view.get<ComboBox>(L"MicDevice"), b, L"id-1");
+        if (view.get<ComboBox>(L"MicDevice").SelectedIndex() != 1)
+            throw hresult_error(E_FAIL, L"Exact ID match failed when names collide");
+        view.routingView.inputs = prevInputs;
+        view.routingView.outputs = prevOutputs;
+        view.routingView.populate(view.get<ComboBox>(L"MicDevice"), view.routingView.inputs, L"capture");
+        view.routingView.populate(view.get<ComboBox>(L"CableDevice"), view.routingView.outputs, L"render");
+    }
+    // Item 2 & 7: Deferred import publishes gains on commit and exports staged snapshots before commit.
+    {
+        auto tempDir = std::filesystem::temp_directory_path() /
+            (L"klasp-deferred-export-" + std::to_wstring(GetCurrentProcessId()));
+        auto srcState = tempDir / L"src";
+        auto dstState = tempDir / L"dst";
+        auto dstSettings = tempDir / L"Klasp.json";
+        std::filesystem::create_directories(srcState);
+        std::filesystem::create_directories(dstState);
+        {
+            vstmic::snapshot::Header h{vstmic::snapshot::currentVersion, 4, 0};
+            const unsigned char payload[4]{9, 8, 7, 6};
+            auto hash = vstmic::snapshot::fnv1a(vstmic::snapshot::fnv1aSeed, &h, sizeof h);
+            hash = vstmic::snapshot::fnv1a(hash, payload, sizeof payload);
+            std::ofstream snap(srcState / L"seed-2.bin", std::ios::binary);
+            snap.write(reinterpret_cast<const char*>(&h), sizeof h);
+            snap.write(reinterpret_cast<const char*>(payload), sizeof payload);
+            snap.write(reinterpret_cast<const char*>(&hash), sizeof hash);
+        }
+        auto presetFile = tempDir / L"in.klasp.json";
+        auto reexportFile = tempDir / L"out.klasp.json";
+        vstmic::Session srcSession;
+        srcSession.inputGain = -6;
+        srcSession.outputGain = -30;
+        srcSession.stages.push_back({L"vst3", L"C:\\NonExistent\\ExportDemo.vst3", true, {}, L"seed-2"});
+        vstmic::exportPreset(presetFile, srcSession, srcState);
+
+        auto prevStateDir = view.stateDir;
+        auto prevDest = view.destination;
+        auto prevRestart = view.restartAudio;
+        view.stateDir = dstState;
+        view.destination = dstSettings;
+        view.restartAudio = [] {};
+        peer.state->inputGain = 0;
+        peer.state->outputGain = 0;
+        view.get<ComboBox>(L"MicDevice").SelectedIndex(-1);
+        view.get<ComboBox>(L"CableDevice").SelectedIndex(-1);
+        bool ok = view.importConfig(presetFile, dstState);
+        ok = ok && LONG(peer.state->inputGain) == 0 && LONG(peer.state->outputGain) == 0;
+        ok = ok && view.exportConfig(reexportFile, dstState);
+        auto reimported = vstmic::importPreset(reexportFile);
+        ok = ok && reimported.stages.size() == 1 && reimported.stages[0].state.size() == 20 &&
+             reimported.stages[0].state[12] == 9 && reimported.stages[0].state[15] == 6 &&
+             !std::filesystem::exists(dstState / (view.rack.stages[0].id + L".bin"));
+        view.routingView.populate(view.get<ComboBox>(L"MicDevice"), view.routingView.inputs, L"capture");
+        view.routingView.populate(view.get<ComboBox>(L"CableDevice"), view.routingView.outputs, L"render");
+        ok = ok && view.commit(dstSettings, true);
+        ok = ok && LONG(peer.state->inputGain) == -60 && LONG(peer.state->outputGain) == -300;
+        view.stateDir = prevStateDir;
+        view.destination = prevDest;
+        view.restartAudio = prevRestart;
+        std::filesystem::remove_all(tempDir);
+        if (!ok) throw hresult_error(E_FAIL, L"Deferred import gains/export failed");
+    }
+    // Item 3: Restart failure after commit keeps committed snapshot intact and offers Retry restart.
+    {
+        auto tempDir = std::filesystem::temp_directory_path() /
+            (L"klasp-restart-fail-" + std::to_wstring(GetCurrentProcessId()));
+        auto srcState = tempDir / L"src";
+        auto dstState = tempDir / L"dst";
+        auto dstSettings = tempDir / L"Klasp.json";
+        std::filesystem::create_directories(srcState);
+        std::filesystem::create_directories(dstState);
+        {
+            vstmic::snapshot::Header h{vstmic::snapshot::currentVersion, 4, 0};
+            const unsigned char payload[4]{3, 4, 5, 6};
+            auto hash = vstmic::snapshot::fnv1a(vstmic::snapshot::fnv1aSeed, &h, sizeof h);
+            hash = vstmic::snapshot::fnv1a(hash, payload, sizeof payload);
+            std::ofstream snap(srcState / L"seed-3.bin", std::ios::binary);
+            snap.write(reinterpret_cast<const char*>(&h), sizeof h);
+            snap.write(reinterpret_cast<const char*>(payload), sizeof payload);
+            snap.write(reinterpret_cast<const char*>(&hash), sizeof hash);
+        }
+        auto presetFile = tempDir / L"r.klasp.json";
+        vstmic::Session srcSession;
+        srcSession.stages.push_back({L"vst3", L"C:\\NonExistent\\RestartDemo.vst3", true, {}, L"seed-3"});
+        vstmic::exportPreset(presetFile, srcSession, srcState);
+
+        auto prevStateDir = view.stateDir;
+        auto prevDest = view.destination;
+        auto prevRestart = view.restartAudio;
+        view.stateDir = dstState;
+        view.destination = dstSettings;
+        view.restartAudio = [] { throw hresult_error(E_FAIL, L"Injected restart failure"); };
+        bool ok = view.importConfig(presetFile, dstState);
+        auto savedSnap = dstState / (view.rack.stages[0].id + L".bin");
+        ok = ok && view.restartFailed && std::filesystem::exists(savedSnap) &&
+             std::filesystem::file_size(savedSnap) == 20 &&
+             view.get<Button>(L"Apply").Visibility() == Visibility::Visible;
+        view.restartAudio = [] {};
+        ok = ok && view.commit(dstSettings, false) && !view.restartFailed;
+        view.stateDir = prevStateDir;
+        view.destination = prevDest;
+        view.restartAudio = prevRestart;
+        std::filesystem::remove_all(tempDir);
+        if (!ok) throw hresult_error(E_FAIL, L"Commit/restart separation failed");
+    }
+    // Item 11: Hidden tick processes pending stage toggle without refresh().
+    {
+        auto prevDest = view.destination;
+        auto prevRestart = view.restartAudio;
+        view.destination = std::filesystem::temp_directory_path() /
+            (L"klasp-hidden-tick-" + std::to_wstring(GetCurrentProcessId()) + L".json");
+        view.restartAudio = [] {};
+        view.rack.stages.clear();
+        view.rack.rebuild();
+        view.rack.appendEffect(0);
+        view.commit(view.destination, false);
+        peer.state->engineGeneration.increment();
+        peer.state->stage[0].initialize(peer.state->engineGeneration, true);
+        view.retiring.reset();
+        view.appliedGeneration = peer.state->engineGeneration;
+        auto toggle = view.rack.rows[0].FindName(L"Power").as<ToggleButton>();
+        toggle.IsChecked(false);
+        view.tickHidden(1000);
+        view.tickHidden(1700);
+        bool stageOn = peer.state->stage[0].enabled();
+        bool fileOn = std::filesystem::exists(view.destination) ? vstmic::readSettings(view.destination).stages[0].enabled : true;
+        bool ok = !stageOn && !fileOn;
+        std::filesystem::remove(view.destination);
+        std::filesystem::remove(view.destination.wstring() + L".bak");
+        view.destination = prevDest;
+        view.restartAudio = prevRestart;
+        if (!ok) throw hresult_error(E_FAIL, hstring(L"Hidden tick failed: stageOn=" + std::to_wstring(stageOn) +
+                                                     L" fileOn=" + std::to_wstring(fileOn) +
+                                                     L" saveAt=" + std::to_wstring(view.saveAt) +
+                                                     L" preview=" + std::to_wstring(view.isPreview()) +
+                                                     L" selected=" + std::to_wstring(view.routingView.selected()) +
+                                                     L" gen=" + std::to_wstring(view.engine.generation()) +
+                                                     L" err=" + view.errorText));
+    }
+    // Item 12: Destructive plugin reset is deferred during recovery.
+    {
+        auto stateDir = std::filesystem::temp_directory_path() /
+            (L"klasp-deferred-reset-" + std::to_wstring(GetCurrentProcessId()));
+        std::filesystem::create_directories(stateDir);
+        std::ofstream(stateDir / L"rec-a.bin") << "a";
+        std::ofstream(stateDir / L"rec-a.bin.bak") << "b";
+        auto prevRecovering = view.recovering;
+        auto prevStateDir = view.stateDir;
+        auto prevDest = view.destination;
+        view.recovering = true;
+        view.stateDir = stateDir;
+        view.destination = stateDir / L"Klasp.json";
+        view.resetPluginInstance(vstmic::EngineClient::slots, L"rec-a", stateDir);
+        bool kept = std::filesystem::exists(stateDir / L"rec-a.bin") &&
+                    std::filesystem::exists(stateDir / L"rec-a.bin.bak");
+        view.commit(view.destination, true);
+        bool removed = !std::filesystem::exists(stateDir / L"rec-a.bin") &&
+                       !std::filesystem::exists(stateDir / L"rec-a.bin.bak");
+        view.recovering = prevRecovering;
+        view.stateDir = prevStateDir;
+        view.destination = prevDest;
+        std::filesystem::remove_all(stateDir);
+        if (!kept || !removed) throw hresult_error(E_FAIL, L"Deferred reset during recovery failed");
+    }
+    // Item 17: Latency estimate includes active built-in limiter lookahead (30 / 33 / 36 ms).
+    {
+        view.showMetrics = true;
+        peer.state->active = 1;
+        for (int i = 0; i < 4; ++i) peer.state->plugins[i].latency = 0;
+        view.applied.clear();
+        view.updateFooter(true, 9000);
+        if (std::wstring(view.get<TextBlock>(L"FooterInfo").Text()).find(L"~30 ms") == std::wstring::npos)
+            throw hresult_error(E_FAIL, L"Expected ~30 ms with 0 lookahead limiters");
+        vstmic::Settings lim;
+        lim.limiterLookahead = 1;
+        view.applied.push_back({L"limiter", {}, true, lim});
+        view.updateFooter(true, 11000);
+        if (std::wstring(view.get<TextBlock>(L"FooterInfo").Text()).find(L"~33 ms") == std::wstring::npos)
+            throw hresult_error(E_FAIL, L"Expected ~33 ms with 1 lookahead limiter");
+        view.applied.push_back({L"limiter", {}, true, lim});
+        view.updateFooter(true, 13000);
+        if (std::wstring(view.get<TextBlock>(L"FooterInfo").Text()).find(L"~36 ms") == std::wstring::npos)
+            throw hresult_error(E_FAIL, L"Expected ~36 ms with 2 lookahead limiters");
+        view.showMetrics = false;
+    }
+    // Item 19: Latched previewMode stays read-only even if shared phase leaves preview.
+    {
+        auto prevDest = view.destination;
+        view.destination = std::filesystem::temp_directory_path() /
+            (L"klasp-preview-latch-" + std::to_wstring(GetCurrentProcessId()) + L".json");
+        view.previewMode = true;
+        peer.state->phase = vstmic::Phase::restarting;
+        view.rack.stages.clear();
+        view.rack.rebuild();
+        view.rack.appendEffect(0);
+        view.updateSave(1000);
+        view.flushOnClose();
+        bool clean = !std::filesystem::exists(view.destination);
+        view.previewMode = false;
+        peer.state->phase = vstmic::Phase::streaming;
+        if (!clean) throw hresult_error(E_FAIL, L"Preview latch allowed write");
+        view.destination = prevDest;
+        // Item 10: Saved feedback-loop route stays editable and reports conflict without throwing.
+    {
+        auto prevInputs = view.routingView.inputs;
+        auto prevOutputs = view.routingView.outputs;
+        view.routingView.inputs = {{L"VB-Audio Virtual Cable", L"fb-in", {}}};
+        view.routingView.outputs = {{L"VB-Audio Virtual Cable", L"fb-out", {}}, {L"Headphones", L"safe-out", {}}};
+        view.routingView.populate(view.get<ComboBox>(L"MicDevice"), view.routingView.inputs, L"fb-in");
+        view.routingView.populate(view.get<ComboBox>(L"CableDevice"), view.routingView.outputs, L"fb-out");
+        view.needsCheck = true;
+        view.updateSave(1000);
+        if (!view.routingView.hasFeedback() || view.errorText.find(L"Feedback") == std::wstring::npos)
+            throw hresult_error(E_FAIL, L"Feedback route was not flagged");
+        view.routingView.populate(view.get<ComboBox>(L"CableDevice"), view.routingView.outputs, L"safe-out");
+        view.needsCheck = true;
+        view.updateSave(1000);
+        if (view.routingView.hasFeedback() || !view.errorText.empty())
+            throw hresult_error(E_FAIL, L"Safe route did not clear feedback error");
+        view.routingView.inputs = prevInputs;
+        view.routingView.outputs = prevOutputs;
+        view.routingView.populate(view.get<ComboBox>(L"MicDevice"), view.routingView.inputs, L"capture");
+        view.routingView.populate(view.get<ComboBox>(L"CableDevice"), view.routingView.outputs, L"render");
+    }
+}
 }
 }

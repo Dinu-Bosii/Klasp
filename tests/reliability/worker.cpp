@@ -54,14 +54,15 @@ public:
     tresult PLUGIN_API setupProcessing(ProcessSetup&) override { return kResultOk; }
     tresult PLUGIN_API setProcessing(TBool) override { return kResultOk; }
     tresult PLUGIN_API process(ProcessData& data) override {
-        if (data.inputParameterChanges && data.inputParameterChanges->getParameterCount() > 0)
-            lookaheadFrames.store(480);
         if (data.numSamples == 0) {
             ++zeroSampleCalls;
             if (data.numInputs || data.numOutputs || data.inputs || data.outputs)
                 ++zeroSampleHadBuses;
-            return rejectZeroSample ? kInvalidArgument : kResultOk;
+            if (rejectZeroSample) return kInvalidArgument;
         }
+        if (data.inputParameterChanges && data.inputParameterChanges->getParameterCount() > 0)
+            lookaheadFrames.store(480);
+        if (data.numSamples == 0) return kResultOk;
         if (data.numSamples == 64 && data.inputs && data.inputs[0].channelBuffers32[0][0] == 0.f)
             ++silent64Calls;
         for (int32 i = 0; i < data.numSamples; ++i) {
@@ -178,7 +179,7 @@ int checkZeroSampleRejected() {
         }
     });
     serve(worker, &plugin, editor, snap);
-    return (replied.load() && plugin.zeroSampleCalls.load() == 1) ? 0 : 30;
+    return (replied.load() && plugin.zeroSampleCalls.load() == 1 && plugin.lookaheadFrames.load() == 480) ? 0 : 30;
 }
 
 int checkLiveCloseNoSilence() {

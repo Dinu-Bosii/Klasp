@@ -189,5 +189,77 @@ int main() {
         try { parseSettings(makeChain(257)); return 28; }
         catch (const std::runtime_error&) {}
     }
+    // Item 4: Missing chain with non-legacy keys triggers recovery and preserves valid backup.
+    {
+        auto recDir = std::filesystem::temp_directory_path() /
+            (L"klasp-missing-chain-" + std::to_wstring(GetCurrentProcessId()));
+        std::filesystem::create_directories(recDir);
+        auto primary = recDir / L"Klasp.json";
+        auto backup = std::filesystem::path(primary.wstring() + L".bak");
+        auto invalid = std::filesystem::path(primary.wstring() + L".invalid");
+        std::ofstream(backup, std::ios::binary | std::ios::trunc)
+            << R"({"input":"A","output":"B","chain":[{"type":"limiter","enabled":true,"ceilingDb":-2}]})";
+        std::ofstream(primary, std::ios::binary | std::ios::trunc)
+            << R"({"input":"A","output":"B"})";
+        bool recFlag = false;
+        auto reviewed = reviewSettings(primary, recFlag);
+        if (!recFlag || reviewed.stages.size() != 1 || reviewed.stages[0].kind != L"limiter") {
+            std::filesystem::remove_all(recDir);
+            return 29;
+        }
+        saveSettings(primary, serializeSettings(reviewed));
+        if (!std::filesystem::exists(invalid) ||
+            readSettings(backup).stages.size() != 1 ||
+            readSettings(backup).stages[0].kind != L"limiter") {
+            std::filesystem::remove_all(recDir);
+            return 30;
+        }
+        std::filesystem::remove_all(recDir);
+        try { parseSettings(R"({"unknown":1})"); return 31; }
+        catch (const std::runtime_error&) {}
+        if (!parseSettings("{}").stages.empty()) return 32;
+        if (parseSettings(R"({"highPassHz":90})").stages.size() != 3) return 33;
+    }
+    // Item 8: Reject VST3 instance IDs that collide case-insensitively on Windows.
+    {
+        try {
+            parseSettings(R"({"input":"","output":"","chain":[
+                {"type":"vst3","path":"C:\\VST3\\A.vst3","id":"ab"},
+                {"type":"vst3","path":"C:\\VST3\\B.vst3","id":"AB"}]})");
+            return 34;
+        } catch (const std::runtime_error&) {}
+    }
+    // Item 9: Read legacy vstmic-preset v1 while continuing to export klasp-preset.
+    {
+        auto legacyPreset = parsePreset(R"({"format":"vstmic-preset","version":1,"inputGain":-2,"outputGain":1,"chain":[{"type":"highpass","enabled":false,"highPassHz":120}]})");
+        if (legacyPreset.inputGain != -2 || legacyPreset.outputGain != 1 || legacyPreset.stages.size() != 1 ||
+            legacyPreset.stages[0].stage.enabled || legacyPreset.stages[0].stage.params.highPassHz != 120)
+            return 35;
+    }
+    // Item 15: Export enforces the same byte limit (including trailing newline) without clobbering destination.
+    {
+        auto limDir = std::filesystem::temp_directory_path() /
+            (L"klasp-preset-limit-" + std::to_wstring(GetCurrentProcessId()));
+        std::filesystem::create_directories(limDir);
+        auto out = limDir / L"limited.klasp.json";
+        std::ofstream(out, std::ios::binary | std::ios::trunc) << "KEEP";
+        Session emptySession;
+        auto text = serializePreset(emptySession, {});
+        try {
+            exportPreset(out, emptySession, {}, {}, {}, text.size());
+            std::filesystem::remove_all(limDir);
+            return 36;
+        } catch (const std::runtime_error&) {}
+        std::ifstream verifyKeep(out, std::ios::binary);
+        std::string keep((std::istreambuf_iterator<char>{verifyKeep}), {});
+        verifyKeep.close();
+        if (keep != "KEEP") {
+            std::filesystem::remove_all(limDir);
+            return 37;
+        }
+        exportPreset(out, emptySession, {}, {}, {}, text.size() + 1);
+        importPreset(out, text.size() + 1);
+        std::filesystem::remove_all(limDir);
+    }
     return 0;
 }

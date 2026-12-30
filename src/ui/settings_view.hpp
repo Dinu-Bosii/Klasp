@@ -30,7 +30,7 @@ struct SettingsView : View {
     std::string serialize() { return vstmic::serializeSettings(draft()); }
 
     std::string savedText;
-    bool recovering = false, usingDefaults = false, importing = false;
+    bool recovering = false, usingDefaults = false, importing = false, previewMode = false;
     bool lastMuted = false, lastBypassed = false, controlsSynced = false;
     bool showMetrics = false, lastFooterActive = false, footerHovered = false;
     ULONGLONG lastMetricsAt = 0;
@@ -40,10 +40,13 @@ struct SettingsView : View {
     std::filesystem::path destination = vstmic::settingsPath();
     std::filesystem::path stateDir = vstmic::pluginStateDir();
     std::unordered_map<std::wstring, std::vector<unsigned char>> pendingStates;
+    std::unordered_set<std::wstring> pendingResets;
     ULONGLONG saveAt = 0;
     LONG devicesSeen = 0, appliedGeneration = 0;
-    bool saveFailed = false;
+    bool saveFailed = false, restartFailed = false;
     std::optional<LONG> retiring;
+    enum class CommitResult { failed, savedRestartFailed, ok };
+    bool isPreview() { return previewMode || engine.preview(); }
 
     struct StageKey {
         std::wstring kind, path, id;
@@ -109,11 +112,21 @@ struct SettingsView : View {
         button.IsEnabled(false);
         button.Visibility(Visibility::Collapsed);
         saveFailed = false;
-        if (engine.preview() || !routingView.selected()) return;
+        if (isPreview() || !routingView.selected()) return;
+        if (routingView.hasFeedback()) {
+            notifyError(L"Feedback loop detected · select different input and output devices");
+            return;
+        }
         try {
             auto session = draft();
             publish(session);
             notifyError(L"");
+            if (restartFailed) {
+                button.Content(box_value(L"Retry restart"));
+                button.Visibility(Visibility::Visible);
+                button.IsEnabled(true);
+                return;
+            }
             if (!recovering && vstmic::serializeSettings(session) == savedText) return;
             button.IsEnabled(true);
             if (recovering) {
@@ -123,20 +136,35 @@ struct SettingsView : View {
         } catch (...) { notifyError(L"Check devices, feedback loops and effect values."); }
     }
 
-    bool commit(const std::filesystem::path& path, bool closing = false) {
+    bool tickHidden(ULONGLONG now) {
+        updateSave(now);
+        if (saveAt) {
+            saveIfDue(now);
+            return true;
+        }
+        return false;
+    }
+
+    CommitResult commitResult(const std::filesystem::path& path, bool closing = false,
+                              const std::filesystem::path& dir = {}) {
+        const auto& targetDir = dir.empty() ? stateDir : dir;
         saveAt = 0;
         std::vector<std::filesystem::path> written;
+        vstmic::Session session;
+        std::string text;
+        RoutingKey next;
+        bool needRestart = false;
         try {
-            auto session = draft();
-            auto text = vstmic::serializeSettings(session);
-            auto next = routingKey(session);
+            session = draft();
+            text = vstmic::serializeSettings(session);
+            next = routingKey(session);
             if (!pendingStates.empty()) {
                 for (const auto& stage : session.stages) {
                     if (stage.kind != L"vst3" || stage.id.empty()) continue;
                     auto it = pendingStates.find(stage.id);
                     if (it == pendingStates.end() || it->second.empty()) continue;
-                    std::filesystem::create_directories(stateDir);
-                    auto snap = stateDir / (stage.id + L".bin");
+                    std::filesystem::create_directories(targetDir);
+                    auto snap = targetDir / (stage.id + L".bin");
                     std::ofstream out(snap, std::ios::binary | std::ios::trunc);
                     out.write(reinterpret_cast<const char*>(it->second.data()),
                               static_cast<std::streamsize>(it->second.size()));
@@ -146,26 +174,6 @@ struct SettingsView : View {
                 }
             }
             vstmic::saveSettings(path, text);
-            pendingStates.clear();
-            if (recovering) {
-                engine.setGain(Gain::input, session.inputGain);
-                engine.setGain(Gain::output, session.outputGain);
-            }
-            if (!closing) {
-                if (recovering || routing != next || !engine.active()) {
-                    retiring = engine.generation();
-                    restartAudio();
-                } else publish(session);
-            }
-            recovering = usingDefaults = false;
-            routing = std::move(next);
-            applied = session.stages;
-            rack.syncRows();
-            savedText = std::move(text);
-            needsCheck = true;
-            updateSave();
-            notifyError(L"");
-            return true;
         } catch (...) {
             std::error_code ec;
             for (const auto& p : written) std::filesystem::remove(p, ec);
@@ -175,8 +183,49 @@ struct SettingsView : View {
             retry.Content(box_value(L"Retry save"));
             retry.Visibility(Visibility::Visible);
             retry.IsEnabled(true);
-            return false;
+            return CommitResult::failed;
         }
+        pendingStates.clear();
+        if (!pendingResets.empty()) {
+            std::error_code ec;
+            for (const auto& id : pendingResets)
+                for (auto ext : {L".bin", L".bin.bak", L".bin.tmp"})
+                    std::filesystem::remove(targetDir / (id + ext), ec);
+            pendingResets.clear();
+        }
+        engine.setGain(Gain::input, session.inputGain);
+        engine.setGain(Gain::output, session.outputGain);
+        needRestart = recovering || restartFailed || routing != next || !engine.active();
+        recovering = usingDefaults = saveFailed = false;
+        routing = std::move(next);
+        applied = session.stages;
+        rack.syncRows();
+        savedText = std::move(text);
+        if (!closing) {
+            if (needRestart) {
+                try {
+                    retiring = engine.generation();
+                    restartAudio();
+                    restartFailed = false;
+                } catch (...) {
+                    restartFailed = true;
+                    notifyError(L"Saved · audio could not restart, click Retry restart");
+                    auto retry = get<Button>(L"Apply");
+                    retry.Content(box_value(L"Retry restart"));
+                    retry.Visibility(Visibility::Visible);
+                    retry.IsEnabled(true);
+                    return CommitResult::savedRestartFailed;
+                }
+            } else publish(session);
+        }
+        needsCheck = true;
+        updateSave();
+        notifyError(L"");
+        return CommitResult::ok;
+    }
+
+    bool commit(const std::filesystem::path& path, bool closing = false) {
+        return commitResult(path, closing) != CommitResult::failed;
     }
 
     void saveIfDue(ULONGLONG now) {
@@ -185,7 +234,7 @@ struct SettingsView : View {
 
     void flushOnClose() {
         updateSave();
-        if (!engine.preview() && !recovering && (saveAt || saveFailed) && !commit(destination, true))
+        if (!isPreview() && !recovering && (saveAt || saveFailed) && !commit(destination, true))
             MessageBoxW(nullptr, L"Settings could not be saved. Check folder permissions.", L"Klasp", MB_ICONWARNING);
     }
 
@@ -197,7 +246,7 @@ struct SettingsView : View {
             snapshot.inputGain = gainDb(get<Slider>(L"MicGain").Value());
             snapshot.outputGain = gainDb(get<Slider>(L"CableGain").Value());
             snapshot.stages = rack.stages;
-            vstmic::exportPreset(file, snapshot, targetDir);
+            vstmic::exportPreset(file, snapshot, targetDir, pendingStates, pendingResets);
             notifyError(L"");
             return true;
         } catch (...) {
@@ -208,11 +257,6 @@ struct SettingsView : View {
 
     bool importConfig(const std::filesystem::path& file, const std::filesystem::path& dir = {}) {
         const auto& targetDir = dir.empty() ? stateDir : dir;
-        std::vector<std::filesystem::path> written;
-        auto cleanup = [&] {
-            std::error_code ec;
-            for (const auto& p : written) std::filesystem::remove(p, ec);
-        };
         vstmic::Preset preset;
         try { preset = vstmic::importPreset(file); }
         catch (...) {
@@ -238,46 +282,27 @@ struct SettingsView : View {
             }
             found = false;
             auto base = View::envVar(L"CommonProgramFiles");
-            std::filesystem::path dir = !base.empty()
+            std::filesystem::path vstDir = !base.empty()
                 ? std::filesystem::path(base) / L"VST3"
                 : std::filesystem::path(L"C:\\Program Files\\Common Files\\VST3");
-            return (dir / filename).wstring();
+            return (vstDir / filename).wstring();
         };
 
-        const bool willCommit = !engine.preview() && !recovering && routingView.selected();
+        const bool willCommit = !isPreview() && !recovering && routingView.selected() && !routingView.hasFeedback();
         std::vector<vstmic::Stage> nextStages;
         std::unordered_map<std::wstring, std::vector<unsigned char>> nextPending;
         nextStages.reserve(preset.stages.size());
         size_t missing = 0;
-        try {
-            for (const auto& item : preset.stages) {
-                vstmic::Stage stage = item.stage;
-                if (stage.kind == L"vst3") {
-                    bool found = false;
-                    stage.path = resolvePlugin(item.stage.path, found);
-                    if (!found) ++missing;
-                    stage.id = vstmic::newGuidString();
-                    if (!item.state.empty()) {
-                        if (willCommit) {
-                            std::filesystem::create_directories(targetDir);
-                            auto snap = targetDir / (stage.id + L".bin");
-                            std::ofstream out(snap, std::ios::binary | std::ios::trunc);
-                            out.write(reinterpret_cast<const char*>(item.state.data()),
-                                      static_cast<std::streamsize>(item.state.size()));
-                            out.close();
-                            if (!out) throw std::runtime_error("Cannot write plugin snapshot");
-                            written.push_back(snap);
-                        } else {
-                            nextPending[stage.id] = item.state;
-                        }
-                    }
-                }
-                nextStages.push_back(std::move(stage));
+        for (const auto& item : preset.stages) {
+            vstmic::Stage stage = item.stage;
+            if (stage.kind == L"vst3") {
+                bool found = false;
+                stage.path = resolvePlugin(item.stage.path, found);
+                if (!found) ++missing;
+                stage.id = vstmic::newGuidString();
+                if (!item.state.empty()) nextPending[stage.id] = item.state;
             }
-        } catch (...) {
-            cleanup();
-            notifyError(L"Could not import plugin state.");
-            return false;
+            nextStages.push_back(std::move(stage));
         }
 
         try { rack.readRows(); } catch (...) {}
@@ -288,7 +313,6 @@ struct SettingsView : View {
         auto prevIn = get<Slider>(L"MicGain").Value();
         auto prevOut = get<Slider>(L"CableGain").Value();
         auto restore = [&] {
-            cleanup();
             importing = true;
             rack.stages = std::move(prevStages);
             rack.liveIndex = std::move(prevLive);
@@ -308,8 +332,7 @@ struct SettingsView : View {
             rack.stages = std::move(nextStages);
             rack.expanded.clear();
             rack.liveIndex.assign(rack.stages.size(), vstmic::EngineClient::slots);
-            pendingStates = willCommit ? std::unordered_map<std::wstring, std::vector<unsigned char>>{}
-                                       : std::move(nextPending);
+            pendingStates = std::move(nextPending);
             get<Slider>(L"MicGain").Value(preset.inputGain);
             get<Slider>(L"CableGain").Value(preset.outputGain);
             rack.rebuild();
@@ -321,13 +344,13 @@ struct SettingsView : View {
         importing = false;
 
         if (willCommit) {
-            if (!commit(destination)) {
+            auto result = commitResult(destination, false, targetDir);
+            if (result == CommitResult::failed) {
                 restore();
                 notifyError(L"Import failed · previous settings restored");
                 return false;
             }
-            engine.setGain(Gain::input, preset.inputGain);
-            engine.setGain(Gain::output, preset.outputGain);
+            if (result == CommitResult::savedRestartFailed) return true;
         }
         if (missing) {
             auto msg = L"Imported · " + std::to_wstring(missing) +
@@ -340,8 +363,14 @@ struct SettingsView : View {
     void resetPluginInstance(size_t live, const std::wstring& id,
                              const std::filesystem::path& dir = {}) {
         const auto& targetDir = dir.empty() ? stateDir : dir;
-        if (engine.preview() || id.empty()) return;
+        if (isPreview() || id.empty()) return;
         pendingStates.erase(id);
+        if (recovering) {
+            pendingResets.insert(id);
+            needsCheck = true;
+            updateSave();
+            return;
+        }
         engine.discardEditorState(live);
         std::error_code ec;
         for (auto ext : {L".bin", L".bin.bak", L".bin.tmp"})
@@ -360,6 +389,7 @@ struct SettingsView : View {
     }
 
     void bind(const vstmic::Session& s) {
+        previewMode = engine.preview();
         appliedGeneration = engine.generation();
         devicesSeen = engine.deviceRevision();
         applied = s.stages;
@@ -393,11 +423,16 @@ struct SettingsView : View {
         };
         rack.rebuild();
         if (routingView.selected()) {
-            routing = routingKey();
-            auto baseline = draft();
-            baseline.inputGain = s.inputGain;
-            baseline.outputGain = s.outputGain;
-            savedText = vstmic::serializeSettings(baseline);
+            try {
+                routing = routingKey();
+                auto baseline = draft();
+                baseline.inputGain = s.inputGain;
+                baseline.outputGain = s.outputGain;
+                savedText = vstmic::serializeSettings(baseline);
+            } catch (...) {
+                routing = routingKey(s);
+                needsCheck = true;
+            }
         }
         routingView.watchSelections();
         get<Button>(L"Refresh").Click([this](auto&&, auto&&) {
@@ -412,7 +447,7 @@ struct SettingsView : View {
             importItem.Text(L"Import config…");
             exportItem.Text(L"Export config…");
             importItem.Click([this](auto&&, auto&&) {
-                auto file = pickFile(L"Klasp config (*.klasp.json)\0*.klasp.json\0JSON files (*.json)\0*.json\0\0");
+                auto file = pickFile(L"Klasp config (*.klasp.json;*.vstmic.json)\0*.klasp.json;*.vstmic.json\0JSON files (*.json)\0*.json\0\0");
                 if (!file.empty()) importConfig(file);
             });
             exportItem.Click([this](auto&&, auto&&) {
@@ -429,7 +464,7 @@ struct SettingsView : View {
         using Primitives::ToggleButton;
         get<ToggleButton>(L"Mute").Click([this](auto&&, auto&&) { engine.toggleMute(); });
         get<ToggleButton>(L"Bypass").Click([this](auto&&, auto&&) { engine.toggleBypass(); });
-        showMetrics = !engine.preview() && ProcessMetrics::loadPreference();
+        showMetrics = !isPreview() && ProcessMetrics::loadPreference();
         footerTip.emplace();
         auto footerButton = get<Button>(L"FooterToggle");
         ToolTipService::SetToolTip(footerButton, *footerTip);
@@ -464,7 +499,7 @@ struct SettingsView : View {
             metrics.reset();
             lastMetricsAt = 0;
         }
-        if (persist && !engine.preview()) ProcessMetrics::savePreference(showMetrics);
+        if (persist && !isPreview()) ProcessMetrics::savePreference(showMetrics);
         updateFooter(true);
     }
 
@@ -494,16 +529,20 @@ struct SettingsView : View {
 
             if (engine.active()) {
                 auto lat = engine.latencyInfo();
-                double pluginMs = lat.pluginFrames / 48.0;
+                unsigned builtinFrames = 0;
+                for (const auto& stage : applied)
+                    if (stage.enabled && stage.kind == L"limiter" && stage.params.limiterLookahead >= 0.5)
+                        builtinFrames += vstmic::limiterLookaheadFrames;
+                double pluginMs = (lat.pluginFrames + builtinFrames) / 48.0;
                 double estMs = 30.0 + pluginMs;
                 wchar_t latBuf[32]{};
                 _snwprintf_s(latBuf, _TRUNCATE, L"~%.0f ms", estMs);
                 text = std::wstring(latBuf) + L"   /   " + cpuBuf + L"   /   " + memBuf;
                 wchar_t tipBuf[320]{};
-                const wchar_t* tag = !lat.pluginCount ? L"no VST3s" :
+                const wchar_t* tag = !lat.pluginCount ? (builtinFrames ? L"built-in lookahead" : L"no VST3s") :
                                      lat.allMeasured ? L"measured" : L"includes unconfirmed";
                 _snwprintf_s(tipBuf, _TRUNCATE,
-                           L"Klasp " VSTMIC_VERSION_WSTR L" · Estimated processing latency: ~%.1f ms (30.0 ms buffer + %.1f ms plugins, %s; excludes OS/device I/O)\n"
+                           L"Klasp " VSTMIC_VERSION_WSTR L" · Estimated processing latency: ~%.1f ms (30.0 ms buffer + %.1f ms effects, %s; excludes OS/device I/O)\n"
                            L"Processes: %u (%u VST3 workers) · %s · %s private (%s working set)\n"
                            L"Click to show audio format",
                            estMs, pluginMs, tag, snap.processes, snap.workers, cpuBuf, memBuf, wsBuf);
@@ -560,6 +599,7 @@ struct SettingsView : View {
         outputMeter->update(engine.outputDb(), nullptr);
         rack.refreshLevels();
         auto status = engine.status();
+        if (restartFailed) status = {L"Saved · restart audio to apply", 0xf57373};
         if (saveFailed) status = {L"Changes not saved · retry", 0xf57373};
         if (saveAt) status = {L"Saving changes…", 0xf6b15c};
         if (recovering)

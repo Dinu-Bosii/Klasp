@@ -325,3 +325,40 @@ Local Release verification passed all 13 CTest checks. The hardware-free timing 
 Based on the standalone comparison in [wasapi-latency-2026-12-28.md](wasapi-latency-2026-12-28.md) (average run median dropped from `103.45 ms` to `61.37 ms` without locking other apps), `Stream` in `src/platform/include/platform/windows/wasapi.hpp` now tries `IAudioClient3::InitializeSharedAudioStream` at `minPeriod` for the render output when the mix format is 48 kHz stereo 32-bit float (`isStereo48kFloat`), falling back to standard shared WASAPI otherwise. Capture remains in standard shared mode so DSP cadence and worker budget are unchanged.
 
 - **Unverified:** Live microphone + VB-Cable `--probe` and desktop-load continuity with `IAudioClient3` enabled (CPU, underruns, fallback frames, and plugin bypasses).
+
+## 2026-12-30 — v1.0.0 bug handoff fixes
+
+Addressed the 19 items from [v1.0-bug-handoff.md](v1.0-bug-handoff.md) against baseline `828709f`:
+
+- **Config & presets (`src/config/settings.cpp`, `src/config/include/config/settings.hpp`, `src/config/include/config/parameters.hpp`):**
+  - Item 4: `parseSettings()` now rejects missing-`chain` objects that contain non-legacy keys (e.g. `input`, `output`, unknown keys), preserving valid `.bak` files for recovery and saving malformed primaries as `.invalid`.
+  - Item 8: `validateSession()` rejects case-insensitive VST3 instance ID collisions (`ab` vs `AB`) on Windows.
+  - Item 9: `parsePreset()` accepts legacy `vstmic-preset` v1 presets while continuing to export `klasp-preset`.
+  - Item 7: `serializePreset()` / `exportPreset()` embed staged `pendingStates` and skip `pendingResets` without committing or creating active snapshots.
+  - Item 15: `exportPreset()` enforces the same byte limit (including trailing newline) as `importPreset()` before writing `.tmp` or touching the destination file.
+  - Item 17: Shared `limiterLookaheadFrames = 144` constant between `dsp::Limiter` and the UI footer estimate.
+- **UI, routing, persistence & preview (`src/ui/routing.hpp`, `src/ui/settings_view.hpp`, `src/ui/main.cpp`, `src/tray/main.cpp`):**
+  - Item 1: `Routing::populate()` prefers exact ID match and leaves ambiguous duplicate legacy friendly names unselected in either list order.
+  - Item 2: `SettingsView::commitResult()` publishes both input and output shared gains on every successful save before restart.
+  - Item 3: Separated disk commit from audio restart (`CommitResult::failed` / `savedRestartFailed` / `ok`). Restart failures preserve committed snapshots and JSON, keep UI consistent with disk, and show **Retry restart**.
+  - Item 10: `SettingsView::bind()` tolerates saved feedback-loop routes; `updateSave()` reports the conflict and allows editing to a safe route.
+  - Item 11: Added `SettingsView::tickHidden()` so pending edits made right before hiding/minimizing still publish and autosave.
+  - Item 12: `resetPluginInstance()` defers snapshot deletions (`pendingResets`) during recovery until explicit approval.
+  - Item 17: Footer latency estimate now includes active built-in limiter lookahead frames (30 / 33 / 36 ms for 0 / 1 / 2 active lookahead limiters).
+  - Item 19: Latched `previewMode` in `SettingsView` and guarded tray `WM_POWERBROADCAST` / `restartAudioMessage` / menu restart when `preview` is set.
+- **Audio & engine (`src/audio/include/audio/buffer.hpp`, `src/engine/include/engine/effect.hpp`, `src/engine/include/engine/chain.hpp`):**
+  - Item 5: `Buffer::render()` now updates `dryDelay` only when `mix == fade && ready[read]` (100% wet), preventing repeated audio when limiter lookahead changes during global bypass. (`StageDelay::mix()` kept immediate delay selection after refill to preserve existing recovery transition expectations in `plugin.recovery`.)
+  - Item 13: `Effect::waitWhileDisabled()` polls `worker->stateWarning()` and `SignalChain::process()` collects warnings for disabled warm-standby stages.
+  - Item 14: Added `Effect::beginStop()` and `SignalChain::~SignalChain()` to signal all workers to stop in parallel before destructor waits.
+- **Worker & platform (`src/plugin/include/plugin/editor.hpp`, `src/plugin/include/plugin/serve.hpp`, `src/platform/include/platform/windows/wasapi.hpp`, `src/engine/main.cpp`):**
+  - Item 6: `serve()` only clears pending parameters and acknowledges the revision when a 0-sample flush returns `kResultOk`; rejected flushes retain edits for the next normal processing call.
+  - Item 18: Replaced Steinberg's ring buffer with a coalescing `ParamTransfer` using `std::try_to_lock` and bounded `pop_back()` transfer into preallocated `ParameterChanges(256)` so edits are not dropped under bursts and audio-thread transfers stay bounded.
+  - Item 16: Added `CaptureStats` to `capture()` in `wasapi.hpp` to track startup vs post-startup `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY` flags and fail hardware probes on post-startup discontinuities.
+
+### Verification
+
+- **Build:** `cmake --build --preset release` — 0 warnings / 0 errors under `/W4 /WX`.
+- **CTest:** `ctest --preset release --output-on-failure` — **13/13 passed** in 13.31 s (`audio.buffer`, `audio.cable_latency`, `plugin.recovery`, `plugin.worker`, `engine.chain`, `audio.pipeline`, `ui.settings`, `tray.relaunch`, `audio.status`, `audio.dsp`, `config.settings`, `ipc.client`, `repo.checks`).
+- **60-second synthetic soak (`dsp_test.exe --soak 60`):** exit 0; `Packets 6000/6000, DSP >10ms 0, max ms 0.002, fallback frames 0, expired 0, queue loss 0, underruns 0, drops 0, nonfinite samples 0`; `Input wakeups >10ms late 0, max ms 1.4718, DSP queue waits >10ms 0, max ms 0.6285, max submit-to-processed ms 0.6292`.
+- **VSTMic → Klasp upgrade coexistence note:** Clean break for v1.0 (`Klasp.json`, `.klasp.json`, new installer GUID and install directory). Legacy `vstmic-preset` v1 files remain importable.
+- **Remaining gaps:** Live microphone continuity, real VST3 plugins, hardware reconnection, sleep/resume, and installer upgrade runs remain unverified.

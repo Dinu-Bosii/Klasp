@@ -182,6 +182,7 @@ class Effect {
                 }
                 worker->pollPending();
                 editorHwnd.store(worker->editor());
+                warningCode.store(worker->stateWarning());
                 if (worker->editorVisible()) {
                     idleSince = GetTickCount64();
                 } else if (GetTickCount64() - idleSince >= idleGraceMs) {
@@ -419,9 +420,13 @@ public:
         return success;
     }
 
-    ~Effect() {
+    void beginStop() {
         manager.request_stop();
         SetEvent(cancel.value);
+    }
+
+    ~Effect() {
+        beginStop();
     }
 };
 }

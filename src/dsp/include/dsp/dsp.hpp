@@ -91,7 +91,7 @@ public:
 
 class Limiter {
 public:
-    static constexpr unsigned lookaheadFrames = 144; // 3 ms at 48 kHz
+    static constexpr unsigned lookaheadFrames = limiterLookaheadFrames;
 private:
     double ceiling, release, attack;
     double gain = 1;

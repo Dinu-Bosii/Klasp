@@ -76,6 +76,7 @@ struct Device {
 struct Capture {
     unsigned released = 0;
     UINT32 packet = 2;
+    unsigned calls = 0;
     HRESULT GetNextPacketSize(UINT32* frames) {
         *frames = released < 10 ? packet : 0;
         return S_OK;
@@ -84,6 +85,8 @@ struct Capture {
         *frames = packet;
         *bytes = nullptr;
         *flags = AUDCLNT_BUFFERFLAGS_SILENT;
+        if (calls == 0 || calls == 2) *flags |= AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY;
+        ++calls;
         return S_OK;
     }
     HRESULT ReleaseBuffer(UINT32 frames) { released += frames; return S_OK; }
@@ -147,8 +150,14 @@ int main() {
     {
         Capture odd{0, 3};
         unsigned oddSubmitted = 0;
-        capture(&odd, 4, [&](const float* data, unsigned n) { if (!data) oddSubmitted += n; });
+        CaptureStats capStats{};
+        capture(&odd, 4, [&](const float* data, unsigned n) { if (!data) oddSubmitted += n; }, &capStats);
         if (oddSubmitted != 3 || odd.released != 3) return 21;
+        if (capStats.startupDiscontinuities != 1 || capStats.discontinuities != 0) return 23;
+        Capture disc{0, 2};
+        CaptureStats discStats{};
+        capture(&disc, 10, [&](const float*, unsigned) {}, &discStats);
+        if (discStats.startupDiscontinuities != 1 || discStats.discontinuities != 1) return 24;
         Capture oversized{0, 5};
         unsigned overSubmitted = 0;
         capture(&oversized, 4, [&](const float* data, unsigned n) { if (!data) overSubmitted += n; });

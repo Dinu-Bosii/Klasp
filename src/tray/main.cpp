@@ -423,6 +423,7 @@ class Tray {
                 showNotification(icon, L"Klasp", L"Could not change sign-in registration. Check Windows startup settings.", NIIF_WARNING);
         }
         if (action == restart) {
+            if (preview) return;
             phase(Phase::restarting);
             stop();
             recovery.reset();
@@ -478,6 +479,7 @@ public:
             return TRUE;
         }
         else if (msg == WM_POWERBROADCAST && w == PBT_APMRESUMEAUTOMATIC) {
+            if (preview) return TRUE;
             stop();
             paused = false;
             recovery.reset();
@@ -493,6 +495,7 @@ public:
         else if (msg == showMenu || (msg == trayEvent && (l == WM_LBUTTONUP || l == NIN_BALLOONUSERCLICK))) openSettings();
         else if (msg == trayEvent && l == WM_RBUTTONUP) menu();
         else if (msg == ipc::restartAudioMessage) {
+            if (preview) return 0;
             phase(Phase::restarting);
             stop();
             recovery.reset();

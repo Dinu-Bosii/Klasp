@@ -121,10 +121,7 @@ struct App : ApplicationT<App, Markup::IXamlMetadataProvider> {
                         return;
                     }
                     if (!testing && (!IsWindowVisible(h) || IsIconic(h))) {
-                        if (view.saveAt) {
-                            view.saveIfDue(GetTickCount64());
-                            return;
-                        }
+                        if (view.tickHidden(GetTickCount64())) return;
                         if (!hidden) {
                             hidden = true;
                             timer.Interval(std::chrono::seconds(2));

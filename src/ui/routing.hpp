@@ -10,14 +10,23 @@ struct Routing {
     static void populate(ComboBox box, std::vector<Endpoint>& devices, const std::wstring& chosen) {
         box.Items().Clear();
         int selected = -1;
-        for (auto& e : devices) {
-            if (!chosen.empty() && (e.id == chosen || e.name == chosen)) selected = int(box.Items().Size());
+        int nameMatch = -1;
+        int nameMatches = 0;
+        for (size_t i = 0; i < devices.size(); ++i) {
+            auto& e = devices[i];
+            if (!chosen.empty()) {
+                if (e.id == chosen) selected = int(i);
+                else if (e.name == chosen) { nameMatch = int(i); ++nameMatches; }
+            }
             box.Items().Append(box_value(hstring(e.name)));
         }
         if (selected < 0 && !chosen.empty()) {
-            selected = int(devices.size());
-            devices.push_back({L"Unavailable", chosen, {}});
-            box.Items().Append(box_value(L"Unavailable · reconnect or select a device"));
+            if (nameMatches == 1) selected = nameMatch;
+            else if (nameMatches == 0) {
+                selected = int(devices.size());
+                devices.push_back({L"Unavailable", chosen, {}});
+                box.Items().Append(box_value(L"Unavailable · reconnect or select a device"));
+            }
         }
         box.SelectedIndex(selected);
     }
@@ -55,6 +64,12 @@ struct Routing {
             devices(mic < 0 ? L"" : inputs.at(mic).id, out < 0 ? L"" : outputs.at(out).id);
         } catch (...) { refreshing = false; throw; }
         refreshing = false;
+    }
+
+    bool hasFeedback() const {
+        auto mic = view.get<ComboBox>(L"MicDevice").SelectedIndex();
+        auto out = view.get<ComboBox>(L"CableDevice").SelectedIndex();
+        return mic >= 0 && out >= 0 && feedback(inputs.at(mic).name, outputs.at(out).name);
     }
 
     void read(vstmic::Session& s) {

@@ -68,8 +68,14 @@ struct BasicStream {
 
 using Stream = BasicStream<IAudioClient, IAudioClient3>;
 
+struct CaptureStats {
+    bool seenPacket = false;
+    unsigned startupDiscontinuities = 0;
+    unsigned discontinuities = 0;
+};
+
 template<class Source, class Submit>
-inline void capture(Source* source, UINT32 budget, Submit&& submit) {
+inline void capture(Source* source, UINT32 budget, Submit&& submit, CaptureStats* stats = nullptr) {
     // Yield to render after one endpoint buffer even if capture keeps refilling.
     bool pulled = false;
     while (budget) {
@@ -80,6 +86,13 @@ inline void capture(Source* source, UINT32 budget, Submit&& submit) {
         DWORD flags;
         check(source->GetBuffer(&bytes, &frames, &flags, nullptr, nullptr));
         if (!frames) return;
+        if (stats) {
+            if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) {
+                if (!stats->seenPacket) ++stats->startupDiscontinuities;
+                else ++stats->discontinuities;
+            }
+            stats->seenPacket = true;
+        }
         submit(flags & AUDCLNT_BUFFERFLAGS_SILENT ? nullptr :
                     reinterpret_cast<float*>(bytes), frames);
         check(source->ReleaseBuffer(frames));

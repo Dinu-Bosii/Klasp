@@ -42,7 +42,7 @@ void validateSession(const Session& s) {
                 stage.id.find_first_not_of(L"0123456789abcdefABCDEF-") != std::wstring::npos)
                 throw std::runtime_error("Invalid plugin instance ID");
             for (size_t j = 0; j < i; ++j)
-                if (s.stages[j].id == stage.id)
+                if (!s.stages[j].id.empty() && _wcsicmp(s.stages[j].id.c_str(), stage.id.c_str()) == 0)
                     throw std::runtime_error("Invalid plugin instance ID");
             std::filesystem::path file(stage.path);
             if (!file.is_absolute() || _wcsicmp(file.extension().c_str(), L".vst3") ||
@@ -65,6 +65,13 @@ Session parseSettings(std::string_view text) {
         auto obj = json::JsonObject::Parse(winrt::to_hstring(text));
         if (!obj.HasKey(L"chain")) {
             if (obj.Size() == 0) return s;
+            for (auto pair : obj) {
+                bool known = false;
+                for (const auto& field : fields) {
+                    if (pair.Key() == field.key) { known = true; break; }
+                }
+                if (!known) throw std::runtime_error("Missing chain in Klasp.json");
+            }
             // Import the original fixed setup once. New sessions use endpoint IDs and module paths.
             Settings legacy;
             readParams(obj, legacy);
@@ -209,7 +216,6 @@ std::filesystem::path pluginStateDir() {
 
 namespace {
 constexpr size_t presetStateLimit = size_t(snapshot::partLimit) * 2 + 16;
-constexpr uintmax_t presetFileLimit = 256 * 1024 * 1024;
 
 void validateSnapshot(const std::vector<unsigned char>& bytes) {
     using Header = snapshot::Header;
@@ -276,7 +282,9 @@ std::vector<unsigned char> decodeBase64(std::string_view text) {
 }
 }
 
-std::string serializePreset(const Session& s, const std::filesystem::path& stateDir) {
+std::string serializePreset(const Session& s, const std::filesystem::path& stateDir,
+                          const std::unordered_map<std::wstring, std::vector<unsigned char>>& pendingStates,
+                          const std::unordered_set<std::wstring>& skipIds) {
     using namespace winrt::Windows::Data::Json;
     auto gainDb = [](double db) { return db == 0 ? 0.0 : db; };
     JsonObject obj;
@@ -292,19 +300,25 @@ std::string serializePreset(const Session& s, const std::filesystem::path& state
         if (stage.kind == L"vst3") {
             auto plugin = std::filesystem::path(stage.path).filename().wstring();
             entry.SetNamedValue(L"plugin", JsonValue::CreateStringValue(plugin));
-            if (!stage.id.empty() && !stateDir.empty()) {
-                auto snap = stateDir / (stage.id + L".bin");
-                std::error_code ec;
-                if (std::filesystem::exists(snap, ec)) {
-                    auto sz = std::filesystem::file_size(snap, ec);
-                    if (ec || sz == 0 || sz > presetStateLimit)
-                        throw std::runtime_error("Cannot read plugin snapshot");
-                    std::ifstream in(snap, std::ios::binary);
-                    std::vector<unsigned char> bytes(static_cast<size_t>(sz));
-                    if (!in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(sz)))
-                        throw std::runtime_error("Cannot read plugin snapshot");
-                    validateSnapshot(bytes);
-                    entry.SetNamedValue(L"state", JsonValue::CreateStringValue(winrt::to_hstring(encodeBase64(bytes))));
+            if (!stage.id.empty() && !skipIds.contains(stage.id)) {
+                auto pending = pendingStates.find(stage.id);
+                if (pending != pendingStates.end() && !pending->second.empty()) {
+                    validateSnapshot(pending->second);
+                    entry.SetNamedValue(L"state", JsonValue::CreateStringValue(winrt::to_hstring(encodeBase64(pending->second))));
+                } else if (!stateDir.empty()) {
+                    auto snap = stateDir / (stage.id + L".bin");
+                    std::error_code ec;
+                    if (std::filesystem::exists(snap, ec)) {
+                        auto sz = std::filesystem::file_size(snap, ec);
+                        if (ec || sz == 0 || sz > presetStateLimit)
+                            throw std::runtime_error("Cannot read plugin snapshot");
+                        std::ifstream in(snap, std::ios::binary);
+                        std::vector<unsigned char> bytes(static_cast<size_t>(sz));
+                        if (!in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(sz)))
+                            throw std::runtime_error("Cannot read plugin snapshot");
+                        validateSnapshot(bytes);
+                        entry.SetNamedValue(L"state", JsonValue::CreateStringValue(winrt::to_hstring(encodeBase64(bytes))));
+                    }
                 }
             }
         } else {
@@ -325,7 +339,8 @@ Preset parsePreset(std::string_view text) {
     Preset preset;
     try {
         auto obj = json::JsonObject::Parse(winrt::to_hstring(text));
-        if (obj.GetNamedString(L"format") != L"klasp-preset" || obj.GetNamedNumber(L"version") != 1)
+        const auto fmt = obj.GetNamedString(L"format");
+        if ((fmt != L"klasp-preset" && fmt != L"vstmic-preset") || obj.GetNamedNumber(L"version") != 1)
             throw std::runtime_error("Unsupported preset format");
         if (obj.HasKey(L"inputGain")) preset.inputGain = obj.GetNamedNumber(L"inputGain");
         if (obj.HasKey(L"outputGain")) preset.outputGain = obj.GetNamedNumber(L"outputGain");
@@ -363,8 +378,14 @@ Preset parsePreset(std::string_view text) {
     return preset;
 }
 
-void exportPreset(const std::filesystem::path& file, const Session& session, const std::filesystem::path& stateDir) {
-    auto text = serializePreset(session, stateDir);
+void exportPreset(const std::filesystem::path& file, const Session& session,
+                  const std::filesystem::path& stateDir,
+                  const std::unordered_map<std::wstring, std::vector<unsigned char>>& pendingStates,
+                  const std::unordered_set<std::wstring>& skipIds,
+                  uintmax_t maxFileBytes) {
+    auto text = serializePreset(session, stateDir, pendingStates, skipIds);
+    if (text.size() + 1 > maxFileBytes)
+        throw std::runtime_error("Preset exceeds size limit");
     auto temp = file.wstring() + L".tmp";
     std::error_code ec;
     try {
@@ -381,10 +402,10 @@ void exportPreset(const std::filesystem::path& file, const Session& session, con
     }
 }
 
-Preset importPreset(const std::filesystem::path& file) {
+Preset importPreset(const std::filesystem::path& file, uintmax_t maxFileBytes) {
     std::error_code ec;
     auto sz = std::filesystem::file_size(file, ec);
-    if (ec || sz == 0 || sz > presetFileLimit) throw std::runtime_error("Invalid preset file size");
+    if (ec || sz == 0 || sz > maxFileBytes) throw std::runtime_error("Invalid preset file size");
     std::ifstream in(file, std::ios::binary);
     if (!in) throw std::runtime_error("Cannot open preset");
     std::string text(static_cast<size_t>(sz), '\0');
