@@ -108,7 +108,12 @@ begin
     Result := Format('Could not start %s. %s (error %d).', [FileName, SysErrorMessage(Code), Code])
   else if Code = 3010 then
     RuntimeNeedsRestart := True
-  else if (Code <> 0) and not ((FileName = VCFile) and (Code = 1638)) then
+  else if (Code = 1638) and (FileName = VCFile) then
+  begin
+    if NeedsVCRedist then
+      Result := Format('%s reported another installed version (exit code 1638), but Visual C++ x64 14.40+ is still missing. Install the runtime manually and retry setup.', [FileName]);
+  end
+  else if Code <> 0 then
     Result := Format('%s failed with exit code %d. Install the runtime manually and retry setup.', [FileName, Code]);
 end;
 
@@ -117,8 +122,8 @@ var
   InstallVC, InstallWinApp: Boolean;
 begin
   Result := '';
-  InstallVC := NeedsVCRedist and (WizardSilent or WizardIsTaskSelected('vcredist'));
-  InstallWinApp := NeedsWinAppRuntime and (WizardSilent or WizardIsTaskSelected('winappruntime'));
+  InstallVC := NeedsVCRedist and WizardIsTaskSelected('vcredist');
+  InstallWinApp := NeedsWinAppRuntime and WizardIsTaskSelected('winappruntime');
   if not (InstallVC or InstallWinApp) then
     Exit;
 

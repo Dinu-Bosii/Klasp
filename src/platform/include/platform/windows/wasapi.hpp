@@ -71,10 +71,11 @@ using Stream = BasicStream<IAudioClient, IAudioClient3>;
 template<class Source, class Submit>
 inline void capture(Source* source, UINT32 budget, Submit&& submit) {
     // Yield to render after one endpoint buffer even if capture keeps refilling.
+    bool pulled = false;
     while (budget) {
         UINT32 frames;
         check(source->GetNextPacketSize(&frames));
-        if (!frames) return;
+        if (!frames || (pulled && frames > budget)) return;
         BYTE* bytes;
         DWORD flags;
         check(source->GetBuffer(&bytes, &frames, &flags, nullptr, nullptr));
@@ -82,6 +83,7 @@ inline void capture(Source* source, UINT32 budget, Submit&& submit) {
         submit(flags & AUDCLNT_BUFFERFLAGS_SILENT ? nullptr :
                     reinterpret_cast<float*>(bytes), frames);
         check(source->ReleaseBuffer(frames));
+        pulled = true;
         if (frames >= budget) return;
         budget -= frames;
     }

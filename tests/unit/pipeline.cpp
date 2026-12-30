@@ -75,12 +75,13 @@ struct Device {
 
 struct Capture {
     unsigned released = 0;
+    UINT32 packet = 2;
     HRESULT GetNextPacketSize(UINT32* frames) {
-        *frames = released < 10 ? 2 : 0;
+        *frames = released < 10 ? packet : 0;
         return S_OK;
     }
     HRESULT GetBuffer(BYTE** bytes, UINT32* frames, DWORD* flags, UINT64*, UINT64*) {
-        *frames = 2;
+        *frames = packet;
         *bytes = nullptr;
         *flags = AUDCLNT_BUFFERFLAGS_SILENT;
         return S_OK;
@@ -143,6 +144,16 @@ int main() {
     unsigned submitted = 0;
     capture(&source, 4, [&](const float* data, unsigned n) { if (!data) submitted += n; });
     if (submitted != 4 || source.released != 4) return 16;
+    {
+        Capture odd{0, 3};
+        unsigned oddSubmitted = 0;
+        capture(&odd, 4, [&](const float* data, unsigned n) { if (!data) oddSubmitted += n; });
+        if (oddSubmitted != 3 || odd.released != 3) return 21;
+        Capture oversized{0, 5};
+        unsigned overSubmitted = 0;
+        capture(&oversized, 4, [&](const float* data, unsigned n) { if (!data) overSubmitted += n; });
+        if (overSubmitted != 5 || oversized.released != 5) return 22;
+    }
     {
         constexpr float high = std::numeric_limits<float>::max();
         float pair[]{high, high, high, high};
