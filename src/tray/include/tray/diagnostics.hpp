@@ -29,7 +29,7 @@ struct Diagnostics {
                 (state.stage[i].fault ? L" (bypassed)" : L"") +
                 L"    " + number(LONG(delay.frames)) + L" frames" +
                 (delay.measured ? L" measured" : L" unconfirmed"),
-                L"Processed blocks    " + number(p.processed),
+                L"Successful worker replies    " + number(p.processed),
                 L"Offline    " + number(p.offline),
                 L"No DSP budget    " + number(p.noBudget),
                 L"Reply pending    " + number(p.pending),

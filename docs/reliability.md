@@ -379,3 +379,38 @@ Reviewed and verified Codex's follow-up fixes on top of `79a1fb7`:
 - **Build:** `cmake --build --preset release` — 0 warnings / 0 errors under `/W4 /WX`.
 - **CTest:** `ctest --preset release --output-on-failure` — **13/13 passed** in 14.69 s.
 - **60-second synthetic soak (`dsp_test.exe --soak 60`):** exit 0; `Packets 6000/6000, DSP >10ms 0, max ms 0.0174, fallback frames 0, expired 0, queue loss 0, underruns 0, drops 0, nonfinite samples 0`; `Input wakeups >10ms late 0, max ms 1.8601, DSP queue waits >10ms 0, max ms 0.6661, max submit-to-processed ms 0.6665`; `DSP ms (p50/p95/p99/p99.9): 0.1 0.1 0.1 0.1`; `Submit to processed ms (p50/p95/p99/p99.9): 0.1 0.1 0.1 0.2`.
+
+## 2026-12-30 — Plugin fault reporting during delay refill
+
+### Review against `08afbdf`
+
+A plugin with 100 ms latency needs ten consecutive 480-frame packets at 48 kHz to refill after a missed request. A successful worker reply used to clear the fault immediately. If every tenth request missed its deadline, listeners heard dry audio indefinitely while the stage usually appeared healthy.
+
+- In `src/audio/include/audio/latency.hpp`, verify that `StageDelay::mix` returns the existing final wet state. The first packet containing the return fade can clear the fault. The sample calculations and refill length are unchanged.
+- In `src/engine/include/engine/effect.hpp`, check that an active failure persists through dry replies, disabling clears recovery, and ordinary startup alone does not latch a fault. `SignalChain` uses the result for both the stage and aggregate fault indicators.
+- In `src/tray/include/tray/diagnostics.hpp`, “Successful worker replies” counts successful calls, including refill. Bypass reasons still count missed worker calls. Whole-chain dry fallback frames measure transport fallback separately.
+
+### Reproduce offline
+
+Run from the repository root in PowerShell.
+
+```powershell
+cmake --preset windows
+cmake --build --preset release
+ctest --preset release -R '^plugin[.]recovery$' --output-on-failure
+ctest --preset release --output-on-failure
+```
+
+`checkRefillStatus` in `tests/reliability/recovery.cpp` uses a private mock worker. It feeds 0.75 dry samples and expects 0.25 processed output. Three cycles each force one zero-budget packet followed by nine successful replies. The tenth consecutive reply remains dry. Packet eleven returns processed audio. Check for three bypasses and 42 successful calls including warmup. With only the regression test applied to the baseline, the executable exited 89 on the first refill reply.
+
+### Local verification
+
+- Release build and all 13 CTest tests passed. An additional synthetic chain probe forced a missed deadline at packet 100. The fault remained set through packet 110 and cleared at 111. Repeating the miss every tenth packet kept the fault set through packet 199 despite 190 successful calls out of 200.
+- A private copy of `dsp_test.exe --soak 60` used high-pass filtering, two mock 480-frame delay workers and a lookahead limiter. All 6,000 packets completed. Maximum DSP time was 2.899 ms and maximum submission-to-completion time was 2.915 ms. Zero DSP calls over 10 ms, late wakeups over 10 ms, queue waits over 10 ms, worker bypasses, fallback frames, expired frames, queue losses, underruns, drops or nonfinite samples.
+- This change preserves dry fallback under overload. It does not shorten refill or change resampling. Hardware, installed plugins and overnight endurance remain unverified in this pass.
+
+### Independent review and remaining checks
+
+Antigravity (Claude Opus 5.5 Medium) passed `plugin.recovery` on the first revision. The final regression also checks ordinary startup and a disable during recovery followed by warm resume with the same worker. Codex reran all 13 tests and repeated `plugin.recovery` three more times successfully. Antigravity reviewed the final code and test diff and found no release blockers.
+
+After a crash the indicator can move from Fault to Loading and back to Fault while the replacement refills. A tray test sampling that interval may report a bypass. The committed regression exercises the effect directly. Automated coverage of the full chain's per-slot fault codes through a crash and restart remains open.

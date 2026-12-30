@@ -80,7 +80,8 @@ class StageDelay {
     bool wasWet = false;
 public:
     void refill() { consecutive = 0; }
-    void mix(const float* dry, float* wet, unsigned frames, unsigned delay, bool success) {
+    // True when the processed signal contributes at the end of this packet.
+    bool mix(const float* dry, float* wet, unsigned frames, unsigned delay, bool success) {
         if (delay > DelayProbe::limit) delay = 0;
         if (!success) consecutive = 0;
         for (unsigned i = 0; i < frames; ++i) {
@@ -112,6 +113,7 @@ public:
             wasWet = usable;
             cursor = (cursor + 1) % DelayProbe::limit;
         }
+        return wasWet;
     }
 };
 }

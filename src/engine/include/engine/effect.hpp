@@ -156,6 +156,7 @@ class Effect {
     bool awaiting = false, calibrated = false, newWorker = false;
     std::atomic<bool> resumedWarm{false};
     bool lastEnabled = true;
+    bool recovering = false;
     unsigned parameterRevision = 0, revision = 0, generation = 0, observedGeneration = 0;
     unsigned cooldown = 0, retryDelay = 48000, delay = 0, previousReport = 0;
     std::jthread manager;
@@ -363,6 +364,7 @@ public:
                 SetEvent(stateChanged.value);
             }
             lastEnabled = false;
+            recovering = false;
             if (!awaiting) probe->reset();
             alignment->mix(dry.data(), samples, frames, 0, false);
             return false;
@@ -375,6 +377,7 @@ public:
         if (online() && resumedWarm.exchange(false, std::memory_order_acquire)) {
             alignment->refill();
         }
+        const bool starting = loading();
         bool success = apply(samples, frames, budgetMs);
         if (success && (newWorker || revision != worker->revision())) {
             const auto reported = worker->latency();
@@ -422,8 +425,11 @@ public:
                 SetEvent(observation.value);
             }
         }
-        alignment->mix(dry.data(), samples, frames, latency(), success);
-        return success;
+        // A worker reply can still leave the entire packet dry. Keep a real
+        // failure visible through refill, without faulting normal startup.
+        if (alignment->mix(dry.data(), samples, frames, latency(), success)) recovering = false;
+        else if (!success && !starting) recovering = true;
+        return success && !recovering;
     }
 
     void beginStop() {

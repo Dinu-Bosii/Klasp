@@ -31,6 +31,7 @@ int simulate(const wchar_t* name, HANDLE stopped = nullptr, HANDLE finish = null
             SetEvent(ipc.ready.value);
             continue;
         }
+        if (b.input[0] == -9) { b.latency = 4800; b.latencyRevision.increment(); }
         if (b.input[0] == -4) { b.latency = 120; b.latencyRevision.increment(); }
         if (b.input[0] == -8) { b.latency = -123; b.latencyRevision.increment(); }
         if (b.input[0] == -1) return 42;
@@ -325,6 +326,43 @@ int checkConcurrentShutdown() {
     return ready ? 0 : 85;
 }
 
+int checkRefillStatus() {
+    Effect effect(L"mock", L"recovery_test.exe");
+    if (!effect.waitUntilLoaded()) return 86;
+    float packet[960]{};
+    packet[0] = -9; // Report 100 ms delay. The mock always returns 0.25.
+    if (!effect.process(packet, 480, 1000)) return 93;
+    auto block = [&](DWORD budget) {
+        std::fill_n(packet, 960, 0.75f);
+        return effect.process(packet, 480, budget);
+    };
+    for (int i = 0; i < 12; ++i)
+        if (!block(1000)) return 94;
+    if (packet[958] != 0.25f) return 87;
+    // Miss every tenth packet. Even successful replies still yield dry audio.
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        if (block(0)) return 88;
+        for (int i = 0; i < 9; ++i)
+            if (block(1000) || packet[958] != 0.75f) return 89;
+    }
+    if (block(1000) || packet[958] != 0.75f) return 90;
+    if (!block(1000) || packet[958] != 0.25f) return 91;
+    if (effect.noBudget != 3 || effect.bypassed != 3 || effect.processed != 42) return 92;
+    // Disabling during recovery clears the failure. The first successful
+    // reply after warm resume is still dry and should count as normal startup.
+    if (block(0) || effect.process(packet, 480, 1000, false)) return 95;
+    const auto pid = effect.workerPid();
+    const auto start = GetTickCount64();
+    while (GetTickCount64() - start < 2000) {
+        const auto replies = effect.processed;
+        const bool ok = block(1000);
+        if (effect.processed != replies)
+            return ok && packet[958] == 0.75f && effect.workerPid() == pid ? 0 : 96;
+        Sleep(5);
+    }
+    return 97;
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc == 3 && std::wstring_view(argv[1]) == L"--measure") return measure(argv[2]);
     if (argc == 3) {
@@ -401,6 +439,7 @@ int wmain(int argc, wchar_t** argv) {
         // Must retry well before the 1000 ms backoff expires.
         if (WaitForSingleObject(failed.value, 600) != WAIT_OBJECT_0) return 81;
     }
+    if (int result = checkRefillStatus()) return result;
     auto before = GetTickCount64();
     {
         Effect slow(L"slow", L"recovery_test.exe");
