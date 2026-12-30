@@ -6,9 +6,14 @@
 namespace vstmic {
 // Linear amplitude ramp over one packet prevents clicks when dragging the slider.
 class Gain {
-    float current = 1;
-    int previous = 0;
+    float current;
+    int previous;
+    static float amplitude(int tenths) {
+        return std::pow(10.f, float(std::clamp(tenths, -600, 180)) / 200.f);
+    }
 public:
+    explicit Gain(int tenths = 0) : current(amplitude(tenths)), previous(tenths) {}
+
     void apply(float* stereo, unsigned frames, int tenths) {
         if (!frames) return;
         if (tenths == 0 && current == 1.f) {
@@ -16,8 +21,7 @@ public:
             previous = 0;
             return;
         }
-        float target = previous == tenths ? current :
-            std::pow(10.f, float(std::clamp(tenths, -600, 180)) / 200.f);
+        float target = previous == tenths ? current : amplitude(tenths);
         previous = tenths;
         const float delta = (target - current) / float(frames);
         for (unsigned i = 0; i < frames; ++i) {

@@ -247,14 +247,14 @@ class Tray {
             if (testing) PostQuitMessage(2);
             return;
         }
-        auto available = [&](EDataFlow flow, const std::wstring& expected) {
-            auto list = endpoints(devices.Get(), flow);
-            return std::count_if(list.begin(), list.end(), [&](auto& e) { return e.id == expected || e.name == expected; }) == 1;
+        auto find = [&](EDataFlow flow, const std::wstring& expected) {
+            auto list = endpoints(devices.Get(), flow, expected);
+            return endpointIndex(list, expected, flow == eRender);
         };
-        bool input, output;
+        int input, output;
         try {
-            input = available(eCapture, selected.input);
-            output = available(eRender, selected.output);
+            input = find(eCapture, selected.input);
+            output = find(eRender, selected.output);
         } catch (HRESULT) {
             // Device churn can invalidate a collection while it is being read.
             // Keep a working engine alive until we have a definitive result.
@@ -265,11 +265,13 @@ class Tray {
             SetTimer(window, 2, 2000, nullptr);
             return;
         }
-        if (!input || !output) {
+        if (input < 0 || output < 0) {
             stop();
             recovery.reset();
             connected = false;
-            phase(input ? Phase::disconnectedOutput : output ? Phase::disconnectedInput : Phase::disconnectedBoth);
+            if (input == chooseEndpoint || output == chooseEndpoint) phase(Phase::setup);
+            else phase(input >= 0 ? Phase::disconnectedOutput :
+                       output >= 0 ? Phase::disconnectedInput : Phase::disconnectedBoth);
             return;
         }
         if (!connected) { recovery.reset(); paused = false; }

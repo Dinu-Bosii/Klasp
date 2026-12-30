@@ -267,6 +267,12 @@ public:
           run(initialEnabled ? Run::starting : Run::disabled), idleGraceMs(graceMs),
           lastEnabled(initialEnabled) {
         manager = std::jthread([this](std::stop_token stop) {
+            // The chain signals every manager before joining any of them. Flush
+            // each worker here, while the other managers can still do the same.
+            struct ReleaseWorker {
+                Effect& effect;
+                ~ReleaseWorker() { effect.resetWorker(); }
+            } release{*this};
             try {
                 unsigned failures = 0;
                 if (!enabled()) {

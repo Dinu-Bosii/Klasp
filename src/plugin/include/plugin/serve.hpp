@@ -85,10 +85,16 @@ inline void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
             SetEvent(ipc.ready.value);
             HANDLE work[]{ipc.request.value, editor.flush.value};
             unsigned applied = 0;
-            unsigned batchRev = 0;
-            bool batchComplete = false;
-            bool hasPending = false;
+            bool changePending = false;
             data.inputParameterChanges = &params;
+            auto reactivate = [&] {
+                processor->setProcessing(false);
+                SetEvent(requestChange.value);
+                if (WaitForSingleObject(resumed.value, INFINITE) != WAIT_OBJECT_0 || !activated)
+                    return false;
+                processor->setProcessing(true);
+                return true;
+            };
             for (;;) {
                 auto wake = WaitForMultipleObjects(2, work, FALSE, INFINITE);
                 if (wake != WAIT_OBJECT_0 && wake != WAIT_OBJECT_0 + 1) break;
@@ -96,50 +102,58 @@ inline void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
                 auto n = flush ? 0u : block.frames;
                 if (n > Block::limit) break;
                 if (n) editor.noteAudioPacket();
-                const bool change = n && editor.takeLatencyChange();
-                if (!hasPending) {
+                unsigned batchRev = applied;
+                auto takeBatch = [&] {
                     params.clearQueue();
-                    unsigned rev = editor.pendingRevision();
-                    batchComplete = editor.changes.transferTo(params, 256, batchRev, rev);
-                    hasPending = params.getParameterCount() > 0;
-                }
-                if (batchComplete && batchRev != applied) block.parameterRevision.increment();
-                if (change || !n) {
-                    // A split controller delivers its edit through process().
-                    // Flush before reactivation without advancing the audio stream.
-                    bool delivered = true;
-                    if (params.getParameterCount()) {
-                        if (n) {
-                            ProcessData flushData{};
-                            flushData.processMode = kRealtime;
-                            flushData.symbolicSampleSize = kSample32;
-                            flushData.numSamples = 0;
-                            flushData.inputParameterChanges = &params;
-                            // Some plugins reject 0-sample flushes; keep pending edits for the next normal call.
-                            delivered = processor->process(flushData) == kResultOk;
-                        } else {
+                    return editor.changes.transferTo(params, 256, batchRev);
+                };
+                auto acknowledge = [&] {
+                    if (batchRev == applied) return;
+                    applied = batchRev;
+                    block.parameterRevision.increment();
+                    editor.markApplied(applied);
+                };
+                if (!n) {
+                    // Only teardown drains multiple batches. Leave time within
+                    // the host's 500 ms deadline for snapshot persistence.
+                    const auto start = GetTickCount64();
+                    do {
+                        bool complete = takeBatch();
+                        if (params.getParameterCount()) {
                             data.numSamples = 64;
                             input.silenceFlags = output.silenceFlags = 0;
                             for (auto channel : in) std::fill_n(channel, 64, 0.f);
-                            if (processor->process(data) != kResultOk) break;
+                            if (processor->process(data) != kResultOk) {
+                                processor->setProcessing(false);
+                                return;
+                            }
+                        } else if (!complete && !flush) Sleep(1);
+                        if (complete) {
+                            acknowledge();
+                            break;
                         }
-                        if (delivered) {
-                            params.clearQueue();
-                            hasPending = false;
-                        }
-                    }
-                    if (delivered && batchComplete) {
-                        applied = batchRev;
-                        editor.markApplied(batchRev);
-                        batchComplete = false;
-                    }
+                    } while (!flush && GetTickCount64() - start < 300);
                     if (flush) continue;
-                    if (!n) break;
-                    processor->setProcessing(false);
-                    SetEvent(requestChange.value);
-                    if (WaitForSingleObject(resumed.value, INFINITE) != WAIT_OBJECT_0 || !activated)
-                        return;
-                    processor->setProcessing(true);
+                    break;
+                }
+
+                // Leave the notification pending until the entire edit has
+                // reached the processor, including a rejected zero-sample call.
+                if (editor.takeLatencyChange()) changePending = true;
+                const bool complete = takeBatch();
+                bool activateAfterBlock = false;
+                if (complete && changePending) {
+                    changePending = false;
+                    if (params.getParameterCount()) {
+                        ProcessData flushData{};
+                        flushData.processMode = kRealtime;
+                        flushData.symbolicSampleSize = kSample32;
+                        flushData.numSamples = 0;
+                        flushData.inputParameterChanges = &params;
+                        activateAfterBlock = processor->process(flushData) != kResultOk;
+                        if (!activateAfterBlock) params.clearQueue();
+                    }
+                    if (!activateAfterBlock && !reactivate()) return;
                 }
                 data.numSamples = int32(n);
                 input.silenceFlags = output.silenceFlags = 0;
@@ -149,13 +163,8 @@ inline void serve(Channel& ipc, IComponent* component, Editor& editor, Snapshot&
                     out[0][i] = out[1][i] = 0;
                 }
                 if (processor->process(data) != kResultOk) break;
-                params.clearQueue();
-                hasPending = false;
-                if (batchComplete && batchRev != applied) {
-                    applied = batchRev;
-                    editor.markApplied(batchRev);
-                    batchComplete = false;
-                }
+                if (activateAfterBlock && !reactivate()) return;
+                if (complete) acknowledge();
                 for (unsigned i = 0; i < n; ++i) {
                     block.output[i * 2] = out[0][i];
                     block.output[i * 2 + 1] = out[1][i];

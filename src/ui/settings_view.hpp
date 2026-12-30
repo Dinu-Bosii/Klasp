@@ -121,13 +121,13 @@ struct SettingsView : View {
             auto session = draft();
             publish(session);
             notifyError(L"");
-            if (restartFailed) {
+            if (!recovering && vstmic::serializeSettings(session) == savedText) {
+                if (!restartFailed) return;
                 button.Content(box_value(L"Retry restart"));
                 button.Visibility(Visibility::Visible);
                 button.IsEnabled(true);
                 return;
             }
-            if (!recovering && vstmic::serializeSettings(session) == savedText) return;
             button.IsEnabled(true);
             if (recovering) {
                 button.Content(box_value(L"Save recovery"));
@@ -145,6 +145,24 @@ struct SettingsView : View {
         return false;
     }
 
+    bool requestRestart() {
+        retiring = engine.generation();
+        rack.awaitingRestart = true;
+        try {
+            restartAudio();
+            restartFailed = false;
+            return true;
+        } catch (...) {
+            restartFailed = true;
+            notifyError(L"Saved · audio could not restart, click Retry restart");
+            auto retry = get<Button>(L"Apply");
+            retry.Content(box_value(L"Retry restart"));
+            retry.Visibility(Visibility::Visible);
+            retry.IsEnabled(true);
+            return false;
+        }
+    }
+
     CommitResult commitResult(const std::filesystem::path& path, bool closing = false,
                               const std::filesystem::path& dir = {}) {
         const auto& targetDir = dir.empty() ? stateDir : dir;
@@ -153,7 +171,6 @@ struct SettingsView : View {
         vstmic::Session session;
         std::string text;
         RoutingKey next;
-        bool needRestart = false;
         try {
             session = draft();
             text = vstmic::serializeSettings(session);
@@ -173,7 +190,9 @@ struct SettingsView : View {
                     written.push_back(snap);
                 }
             }
-            vstmic::saveSettings(path, text);
+            // A restart retry alone must not replace the previous working backup.
+            if (!restartFailed || recovering || text != savedText)
+                vstmic::saveSettings(path, text);
         } catch (...) {
             std::error_code ec;
             for (const auto& p : written) std::filesystem::remove(p, ec);
@@ -195,29 +214,15 @@ struct SettingsView : View {
         }
         engine.setGain(Gain::input, session.inputGain);
         engine.setGain(Gain::output, session.outputGain);
-        needRestart = recovering || restartFailed || routing != next || !engine.active();
+        const bool needRestart = recovering || restartFailed || routing != next || !engine.active();
+        // Imports can reach commit without updateSave publishing the live edits first.
+        if (!closing && !needRestart) publish(session);
         recovering = usingDefaults = saveFailed = false;
         routing = std::move(next);
         applied = session.stages;
         rack.syncRows();
         savedText = std::move(text);
-        if (!closing) {
-            if (needRestart) {
-                try {
-                    retiring = engine.generation();
-                    restartAudio();
-                    restartFailed = false;
-                } catch (...) {
-                    restartFailed = true;
-                    notifyError(L"Saved · audio could not restart, click Retry restart");
-                    auto retry = get<Button>(L"Apply");
-                    retry.Content(box_value(L"Retry restart"));
-                    retry.Visibility(Visibility::Visible);
-                    retry.IsEnabled(true);
-                    return CommitResult::savedRestartFailed;
-                }
-            } else publish(session);
-        }
+        if (!closing && needRestart && !requestRestart()) return CommitResult::savedRestartFailed;
         needsCheck = true;
         updateSave();
         notifyError(L"");
@@ -364,6 +369,10 @@ struct SettingsView : View {
                              const std::filesystem::path& dir = {}) {
         const auto& targetDir = dir.empty() ? stateDir : dir;
         if (isPreview() || id.empty()) return;
+        if (!recovering && rack.awaitingRestart && engine.active()) {
+            notifyError(L"Restart audio before resetting a plugin");
+            return;
+        }
         pendingStates.erase(id);
         if (recovering) {
             pendingResets.insert(id);
@@ -375,10 +384,7 @@ struct SettingsView : View {
         std::error_code ec;
         for (auto ext : {L".bin", L".bin.bak", L".bin.tmp"})
             std::filesystem::remove(targetDir / (id + ext), ec);
-        if (engine.active()) {
-            retiring = engine.generation();
-            restartAudio();
-        }
+        if (engine.active()) requestRestart();
     }
 
     void bind() {
@@ -572,6 +578,8 @@ struct SettingsView : View {
         rack.track(true);
         if (retiring && engine.active() && engine.generation() != *retiring) {
             retiring.reset();
+            rack.awaitingRestart = false;
+            restartFailed = false;
             needsCheck = true;
         }
         auto revision = engine.deviceRevision();

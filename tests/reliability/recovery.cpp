@@ -5,7 +5,7 @@
 using namespace vstmic;
 
 // Simulate a worker which warms up normally and fails on a sentinel sample.
-int simulate(const wchar_t* name, HANDLE stopped = nullptr) {
+int simulate(const wchar_t* name, HANDLE stopped = nullptr, HANDLE finish = nullptr) {
     Channel ipc(name, false);
     bool echo = false, delayed = false;
     float previous[240]{};
@@ -14,6 +14,7 @@ int simulate(const wchar_t* name, HANDLE stopped = nullptr) {
         auto& b = *ipc.block;
         if (!b.frames) {
             if (stopped) SetEvent(stopped);
+            if (finish) WaitForSingleObject(finish, 2000);
             return 0;
         }
         if (b.input[0] == -7) delayed = true;
@@ -304,9 +305,36 @@ int measure(const wchar_t* module) {
     return 0;
 }
 
+int checkConcurrentShutdown() {
+    auto group = L"Local\\Klasp.Test.Stop." + newGuidString();
+    Handle finish(CreateEventW(nullptr, TRUE, FALSE, group.c_str()));
+    std::vector<std::unique_ptr<Handle>> requests;
+    std::vector<std::unique_ptr<Effect>> effects;
+    HANDLE events[4]{};
+    for (unsigned i = 0; i < 4; ++i) {
+        auto name = group + std::to_wstring(i);
+        requests.push_back(std::make_unique<Handle>(CreateEventW(nullptr, TRUE, FALSE, name.c_str())));
+        events[i] = requests.back()->value;
+        effects.push_back(std::make_unique<Effect>(name, L"recovery_test.exe"));
+    }
+    for (auto& effect : effects) if (!effect->waitUntilLoaded()) return 84;
+    for (auto& effect : effects) effect->beginStop();
+    // Each child waits for the others to receive their flush before exiting.
+    bool ready = WaitForMultipleObjects(4, events, TRUE, 1000) == WAIT_OBJECT_0;
+    SetEvent(finish.value);
+    return ready ? 0 : 85;
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc == 3 && std::wstring_view(argv[1]) == L"--measure") return measure(argv[2]);
     if (argc == 3) {
+        if (std::wstring_view(argv[2]).starts_with(L"Local\\Klasp.Test.Stop.")) {
+            std::wstring group = argv[2];
+            group.pop_back();
+            Handle finish(OpenEventW(SYNCHRONIZE, FALSE, group.c_str()));
+            Handle stopped(OpenEventW(EVENT_MODIFY_STATE, FALSE, argv[2]));
+            return simulate(argv[1], stopped.value, finish.value);
+        }
         if (std::wstring_view(argv[2]) == L"slow") Sleep(5000);
         if (std::wstring_view(argv[2]).starts_with(L"Local\\VSTMic.Test.Fail.")) {
             if (HANDLE h = OpenEventW(EVENT_MODIFY_STATE, FALSE, argv[2])) {
@@ -333,6 +361,7 @@ int wmain(int argc, wchar_t** argv) {
     if (auto result = checkRouting()) return result;
     if (auto result = checkContinuity()) return result;
     if (auto result = checkHybridStandby()) return result;
+    if (auto result = checkConcurrentShutdown()) return result;
     {
         auto name = L"Local\\VSTMic.Test.Worker." + newGuidString();
         Handle entered(CreateEventW(nullptr, FALSE, FALSE, name.c_str()));

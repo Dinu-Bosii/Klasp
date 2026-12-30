@@ -19,7 +19,8 @@ struct Endpoint {
     ComPtr<IMMDevice> device;
 };
 
-inline std::vector<Endpoint> endpoints(IMMDeviceEnumerator* enumerator, EDataFlow flow) {
+inline std::vector<Endpoint> endpoints(IMMDeviceEnumerator* enumerator, EDataFlow flow,
+                                       std::wstring_view watchedId = {}) {
     ComPtr<IMMDeviceCollection> collection;
     check(enumerator->EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE, &collection));
     UINT n;
@@ -27,37 +28,59 @@ inline std::vector<Endpoint> endpoints(IMMDeviceEnumerator* enumerator, EDataFlo
     std::vector<Endpoint> list;
     for (UINT i = 0; i < n; ++i) {
         Endpoint e;
-        if (FAILED(collection->Item(i, &e.device)) || !e.device) continue;
+        if (FAILED(collection->Item(i, &e.device)) || !e.device) {
+            if (!watchedId.empty()) throw E_FAIL;
+            continue;
+        }
         LPWSTR id = nullptr;
-        if (FAILED(e.device->GetId(&id)) || !id) continue;
+        if (FAILED(e.device->GetId(&id)) || !id) {
+            if (!watchedId.empty()) throw E_FAIL;
+            continue;
+        }
         struct IdGuard {
             LPWSTR p;
             ~IdGuard() { CoTaskMemFree(p); }
         } idGuard{id};
         e.id = id;
         ComPtr<IPropertyStore> props;
-        if (FAILED(e.device->OpenPropertyStore(STGM_READ, &props)) || !props) continue;
         PROPVARIANT value{};
-        if (FAILED(props->GetValue(PKEY_Device_FriendlyName, &value))) continue;
-        if (value.vt == VT_LPWSTR && value.pwszVal) e.name = value.pwszVal;
+        if (SUCCEEDED(e.device->OpenPropertyStore(STGM_READ, &props)) && props &&
+            SUCCEEDED(props->GetValue(PKEY_Device_FriendlyName, &value)) &&
+            value.vt == VT_LPWSTR && value.pwszVal) e.name = value.pwszVal;
         PropVariantClear(&value);
+        if (e.name.empty()) {
+            // A failed property read is not proof the selected endpoint left.
+            if (e.id == watchedId) throw E_FAIL;
+            continue;
+        }
         list.push_back(std::move(e));
     }
     return list;
 }
 
-inline IMMDevice* selectDevice(const std::vector<Endpoint>& devices, std::wstring_view name) {
-    IMMDevice* match = nullptr;
-    for (auto& e : devices) {
-        if (e.name != name && e.id != name) continue;
-        if (match) throw E_INVALIDARG;
-        match = e.device.Get();
+// A friendly name can become unique when the intended microphone is unplugged.
+// Only an explicit CLI request or a legacy output may resolve by name.
+inline constexpr int missingEndpoint = -1, chooseEndpoint = -2;
+inline int endpointIndex(const std::vector<Endpoint>& devices, std::wstring_view chosen, bool allowName) {
+    int match = missingEndpoint;
+    if (chosen.empty()) return match;
+    for (size_t i = 0; i < devices.size(); ++i) {
+        if (devices[i].id == chosen) return int(i);
+        if (devices[i].name == chosen)
+            match = allowName && match == missingEndpoint ? int(i) : chooseEndpoint;
     }
-    if (!match) {
+    return match;
+}
+
+inline IMMDevice* selectDevice(const std::vector<Endpoint>& devices, std::wstring_view name,
+                               bool allowName = true) {
+    int match = endpointIndex(devices, name, allowName);
+    if (match == chooseEndpoint) throw E_INVALIDARG;
+    if (match == missingEndpoint) {
         std::wcerr << L"Unavailable endpoint: " << name << L'\n';
         throw HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
     }
-    return match;
+    return devices[match].device.Get();
 }
 
 inline bool feedback(std::wstring_view source, std::wstring_view destination) {

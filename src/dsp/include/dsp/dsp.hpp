@@ -1,4 +1,5 @@
 #pragma once
+#include "audio/delay_tap.hpp"
 #include "config/parameters.hpp"
 #include "dsp/sample.hpp"
 #include <algorithm>
@@ -96,6 +97,7 @@ private:
     double ceiling, release, attack;
     double gain = 1;
     bool lookahead;
+    DelayTap tap;
     std::array<float, 2 * lookaheadFrames> delayLine{};
     std::array<float, lookaheadFrames> targetWindow{};
     float minTarget = 1.f;
@@ -103,57 +105,40 @@ private:
     static double coefficient(double ms) { return std::exp(-1000 / (ms * rate)); }
 
 public:
-    void inheritGain(const Limiter& old) {
-        gain = old.gain;
-        if (lookahead && old.lookahead) {
-            delayLine = old.delayLine;
-            targetWindow = old.targetWindow;
-            minTarget = old.minTarget;
-            cursor = old.cursor;
-        }
-    }
-    void reset() {
-        gain = 1;
-        delayLine.fill(0.f);
-        targetWindow.fill(1.f);
-        minTarget = 1.f;
-        cursor = 0;
-    }
     unsigned latency() const { return lookahead ? lookaheadFrames : 0; }
 
-    explicit Limiter(const Settings& s)
-        : ceiling(std::pow(10., s.ceilingDb / 20)),
-          release(coefficient(s.limiterReleaseMs)),
-          attack(1.0 - std::exp(-4.0 / lookaheadFrames)),
-          lookahead(s.limiterLookahead >= 0.5) {
+    void configure(const Settings& s) {
+        ceiling = std::pow(10., s.ceilingDb / 20);
+        release = coefficient(s.limiterReleaseMs);
+        lookahead = s.limiterLookahead >= 0.5;
+    }
+
+    explicit Limiter(const Settings& s) : attack(1.0 - std::exp(-4.0 / lookaheadFrames)) {
+        configure(s);
         targetWindow.fill(1.f);
     }
 
-    void apply(float* stereo, unsigned frames) {
-        if (!lookahead) {
-            for (unsigned i = 0; i < frames * 2; i += 2) {
-                const double left = cleanSample(stereo[i]), right = cleanSample(stereo[i+1]);
-                const double level = std::max(std::abs(left), std::abs(right));
-                const double desired = level > ceiling ? ceiling / level : 1.0;
-                gain = std::min(desired, 1.0 - (1.0 - gain) * release);
-                stereo[i] = cleanSample(float(left * gain));
-                stereo[i + 1] = cleanSample(float(right * gain));
-            }
-            if (1.0 - gain < 1e-12) gain = 1.0;
-            return;
-        }
+    void apply(float* stereo, unsigned frames, bool enabled = true, bool wasEnabled = true) {
+        // Keep the input history while bypassed. Fade gain on a single
+        // timeline so a lookahead or power edit cannot duplicate a transient.
         for (unsigned i = 0; i < frames * 2; i += 2) {
             const float inL = cleanSample(stereo[i]);
             const float inR = cleanSample(stereo[i + 1]);
-            const double inLevel = std::max(std::abs(double(inL)), std::abs(double(inR)));
-            const float nextTarget = inLevel > ceiling ? float(ceiling / inLevel) : 1.0f;
-            const float evicted = targetWindow[cursor];
-            targetWindow[cursor] = nextTarget;
-
-            const float outL = delayLine[2 * cursor];
-            const float outR = delayLine[2 * cursor + 1];
+            tap.advance(enabled ? latency() : 0, inL == 0 && inR == 0);
+            auto delayed = [&](unsigned channel, float input) {
+                return tap.sample([&](unsigned lag) {
+                    if (!lag) return input;
+                    return delayLine[2 * ((cursor + lookaheadFrames - lag) % lookaheadFrames) + channel];
+                });
+            };
+            const float outL = delayed(0, inL);
+            const float outR = delayed(1, inR);
             delayLine[2 * cursor] = inL;
             delayLine[2 * cursor + 1] = inR;
+            const double inLevel = std::max(std::abs(double(inL)), std::abs(double(inR)));
+            const float nextTarget = enabled && lookahead && inLevel > ceiling ? float(ceiling / inLevel) : 1.0f;
+            const float evicted = targetWindow[cursor];
+            targetWindow[cursor] = nextTarget;
             cursor = (cursor + 1) % lookaheadFrames;
 
             if (nextTarget <= minTarget) {
@@ -161,13 +146,20 @@ public:
             } else if (evicted <= minTarget) {
                 minTarget = *std::min_element(targetWindow.begin(), targetWindow.end());
             }
-            if (minTarget < gain)
+            const double outLevel = std::max(std::abs(double(outL)), std::abs(double(outR)));
+            const double limit = outLevel > ceiling ? ceiling / outLevel : 1.0;
+            if (!enabled && !wasEnabled)
+                gain = 1;
+            else if (!lookahead)
+                gain = std::min(limit, 1.0 - (1.0 - gain) * release);
+            else if (minTarget < gain)
                 gain += (minTarget - gain) * attack;
             else
                 gain = std::min<double>(minTarget, 1.0 - (1.0 - gain) * release);
 
-            const double outLevel = std::max(std::abs(double(outL)), std::abs(double(outR)));
-            const double applied = (outLevel * gain > ceiling && outLevel > 0) ? ceiling / outLevel : gain;
+            const double mix = enabled == wasEnabled ? double(enabled) :
+                std::lerp(double(wasEnabled), double(enabled), double(i/2 + 1) / frames);
+            const double applied = std::lerp(1., std::min(gain, limit), mix);
             stereo[i] = cleanSample(float(outL * applied));
             stereo[i + 1] = cleanSample(float(outR * applied));
         }

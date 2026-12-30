@@ -134,7 +134,7 @@ int run(int argc, wchar_t** argv) {
     }
     local.inputGain = LONG(std::lround(session.inputGain * 10));
     local.outputGain = LONG(std::lround(session.outputGain * 10));
-    auto input = selectDevice(inputs, managed ? session.input.c_str() : argv[2]);
+    auto input = selectDevice(inputs, managed ? session.input.c_str() : argv[2], !managed);
     auto output = selectDevice(outputs, session.output);
     for (auto& i : inputs) for (auto& o : outputs)
         if (i.device.Get() == input && o.device.Get() == output && feedback(i.name, o.name))

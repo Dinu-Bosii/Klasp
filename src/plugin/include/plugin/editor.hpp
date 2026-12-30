@@ -20,16 +20,18 @@ class ParamTransfer {
     struct Entry { ParamID id; ParamValue value; };
     std::mutex mutex;
     std::vector<Entry> pending;
-    unsigned submittedRev = 0;
+    std::atomic<unsigned> submitted{0};
 public:
+    unsigned revision() const { return submitted.load(); }
     void add(ParamID id, ParamValue value) {
         std::lock_guard lock(mutex);
         for (auto& e : pending) {
-            if (e.id == id) { e.value = value; return; }
+            if (e.id == id) { e.value = value; ++submitted; return; }
         }
         pending.push_back({id, value});
+        ++submitted;
     }
-    bool transferTo(ParameterChanges& dest, size_t limit, unsigned& outRev, unsigned submitted) {
+    bool transferTo(ParameterChanges& dest, size_t limit, unsigned& outRev) {
         std::unique_lock lock(mutex, std::try_to_lock);
         if (!lock.owns_lock()) return false;
         size_t count = 0;
@@ -42,7 +44,7 @@ public:
             ++count;
         }
         if (pending.empty()) {
-            outRev = submitted;
+            outRev = revision();
             return true;
         }
         return false;
@@ -58,7 +60,7 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
     bool edited = false;
     bool restoring = false;
     std::atomic<bool> latencyChanged{false};
-    std::atomic<unsigned> submitted{0}, applied{0};
+    std::atomic<unsigned> applied{0};
     std::atomic<ULONGLONG> lastPacketAt{0};
     IEditController* controller;
     IPtr<IPlugView> view;
@@ -67,7 +69,7 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
 
     void saveWhenApplied() {
         KillTimer(hwnd, 1);
-        if (submitted.load() == applied.load()) {
+        if (changes.revision() == applied.load()) {
             snapshot.save();
             return;
         }
@@ -154,7 +156,6 @@ class Editor final : public U::Implements<U::Directly<IComponentHandler, IPlugFr
 public:
     Handle flush{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
     ParamTransfer changes;
-    unsigned pendingRevision() const { return submitted.load(); }
     void markApplied(unsigned revision) { applied.store(revision); }
     void noteAudioPacket() { lastPacketAt.store(GetTickCount64(), std::memory_order_relaxed); }
     Editor(IEditController* ctrl, const std::wstring& title, Snapshot& state,
@@ -184,7 +185,7 @@ public:
         restoring = wasRestoring;
     }
     void shutdown() {
-        if (edited && submitted.load() == applied.load()) snapshot.save();
+        if (edited && changes.revision() == applied.load()) snapshot.save();
         detach();
         if (controller) controller->setComponentHandler(nullptr);
         if (hwnd) DestroyWindow(hwnd);
@@ -197,7 +198,6 @@ public:
     tresult PLUGIN_API beginEdit(ParamID) override { return kResultOk; }
     tresult PLUGIN_API performEdit(ParamID id, ParamValue value) override {
         changes.add(id, value);
-        submitted.fetch_add(1, std::memory_order_release);
         if (!restoring) {
             edited = true;
             if (hwnd) SetTimer(hwnd, 1, 500, nullptr);

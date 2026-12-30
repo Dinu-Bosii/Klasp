@@ -36,41 +36,50 @@ class SignalChain {
         // Crossfade one packet. Only the edited stage runs twice.
         std::copy_n(samples, 2 * frames, previous.data());
         auto old = current;
-        old.apply(previous.data(), frames);
         if constexpr (std::is_same_v<T, Biquad>) {
             current = node.shelf ? Biquad::highShelf(params.shelfHz, params.shelfDb)
                                  : Biquad::highPass(params.highPassHz);
-        } else if constexpr (std::is_same_v<T, Compressor>) {
+        } else if constexpr (std::is_same_v<T, Limiter>) {
+            current.configure(params);
+        } else {
             auto next = Compressor(params);
             next.inheritEnvelope(current);
             current = next;
-        } else {
-            auto next = Limiter(params);
-            next.inheritGain(current);
-            current = next;
         }
         current.apply(samples, frames);
+        if constexpr (std::is_same_v<T, Limiter>) {
+            // The limiter moves its delay tap internally on a lookahead edit.
+            if (old.latency() != current.latency()) return;
+        }
+        old.apply(previous.data(), frames);
         for (unsigned i = 0; i < 2 * frames; ++i)
             samples[i] = std::lerp(previous[i], samples[i], float(i / 2 + 1) / frames);
     }
 
     template<class T>
     void processBuiltin(Node& node, T& current, float* samples, unsigned frames, bool stageEnabled, bool publish) {
-        if (!stageEnabled && !node.enabled) {
+        if constexpr (std::is_same_v<T, Limiter>) {
+            if (stageEnabled && node.enabled) applyBuiltin(node, current, samples, frames);
+            else {
+                Settings params;
+                if (stageEnabled && node.slot &&
+                    state.params[node.slot - state.stage].read(node.seen, params, generation))
+                    current.configure(params);
+                current.apply(samples, frames, stageEnabled, node.enabled);
+            }
+            node.enabled = stageEnabled;
+        } else if (!stageEnabled && !node.enabled) {
             if (node.slot && publish) { node.peak.readAndResetDb(); node.slot->db = -96; }
             return;
-        }
-        if (stageEnabled != node.enabled) {
+        } else if (stageEnabled != node.enabled) {
             if (stageEnabled) {
                 Settings params;
                 if (node.slot && state.params[node.slot - state.stage].read(node.seen, params, generation)) {
                     if constexpr (std::is_same_v<T, Biquad>) {
                         current = node.shelf ? Biquad::highShelf(params.shelfHz, params.shelfDb)
                                              : Biquad::highPass(params.highPassHz);
-                    } else if constexpr (std::is_same_v<T, Compressor>) {
-                        current = Compressor(params);
                     } else {
-                        current = Limiter(params);
+                        current = Compressor(params);
                     }
                 } else {
                     current.reset();

@@ -192,6 +192,22 @@ int main(int argc, char** argv) {
         if (isStereo48kFloat(wrongRate) || isStereo48kFloat(mono) ||
             isStereo48kFloat(pcm16) || isStereo48kFloat(extPcm.Format)) return 42;
     }
+    // A restart must already respect the saved attenuation on the first captured frame.
+    for (bool bypass : {false, true}) {
+        State attenuated{};
+        attenuated.inputGain = -600;
+        attenuated.bypass = bypass;
+        auto audio = std::make_unique<AudioTransport>(attenuated);
+        samples.fill(0.5f);
+        for (int i = 0; i < 3; ++i) {
+            audio->submit(samples.data(), 480, [] {});
+            audio->processOne([](auto&, unsigned, auto) { return 0u; });
+            audio->drain();
+        }
+        auto first = audio->render(480);
+        for (int i = 0; i < 960; ++i)
+            if (std::abs(first[i] - 0.0005f) > 1e-7f) return 44;
+    }
     // Item 5: Enabling limiter lookahead during global bypass must not repeat a transient.
     {
         State bState{};

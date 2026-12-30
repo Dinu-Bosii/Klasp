@@ -362,3 +362,20 @@ Addressed the 19 items from [v1.0-bug-handoff.md](v1.0-bug-handoff.md) against b
 - **60-second synthetic soak (`dsp_test.exe --soak 60`):** exit 0; `Packets 6000/6000, DSP >10ms 0, max ms 0.002, fallback frames 0, expired 0, queue loss 0, underruns 0, drops 0, nonfinite samples 0`; `Input wakeups >10ms late 0, max ms 1.4718, DSP queue waits >10ms 0, max ms 0.6285, max submit-to-processed ms 0.6292`.
 - **VSTMic → Klasp upgrade coexistence note:** Clean break for v1.0 (`Klasp.json`, `.klasp.json`, new installer GUID and install directory). Legacy `vstmic-preset` v1 files remain importable.
 - **Remaining gaps:** Live microphone continuity, real VST3 plugins, hardware reconnection, sleep/resume, and installer upgrade runs remain unverified.
+
+## 2026-12-30 — Post-v0.5.0 Codex review fixes
+
+Reviewed and verified Codex's follow-up fixes on top of `79a1fb7`:
+
+- **Parallel worker shutdown (`src/engine/include/engine/effect.hpp`):** Added a `ReleaseWorker` RAII guard inside `Effect`'s `manager` thread so each worker flushes and closes concurrently once `beginStop()` wakes all managers (`checkConcurrentShutdown` in `tests/reliability/recovery.cpp`).
+- **Single-timeline delay transitions (`src/audio/include/audio/delay_tap.hpp`, `buffer.hpp`, `latency.hpp`, `dsp.hpp`, `chain.hpp`):** Replaced discrete delay-tap jumps with `DelayTap` (slewing at ±1/16 sample during speech, snapping immediately in silence) across `Buffer::render`, `StageDelay::mix`, and `Limiter::apply`.
+- **Worker parameter delivery (`src/plugin/include/plugin/editor.hpp`, `serve.hpp`):** Incremented `ParamTransfer::submitted` under the lock, deferred latency reactivation until after the next normal block when a 0-sample flush is rejected (`activateAfterBlock`), and drained multiple batches on teardown up to 300 ms (`checkShutdownBurst` in `tests/reliability/worker.cpp`).
+- **UI preset import & restart retries (`src/ui/settings_view.hpp`, `rack.hpp`):** Published same-chain preset edits before updating `applied`, skipped rewriting `Klasp.json` on pure restart retries to protect `.bak`, ensured edits after a failed restart still autosave, and added `rack.awaitingRestart` to guard stale slots until the new generation starts.
+- **Startup gain attenuation (`src/dsp/include/dsp/gain.hpp`, `transport.hpp`):** Initialized `Gain` from `shared.inputGain` / `shared.outputGain` so frame 0 after a restart honors saved attenuation.
+- **Endpoint matching & churn handling (`src/platform/include/platform/windows/devices.hpp`, `routing.hpp`, `src/tray/main.cpp`, `src/engine/main.cpp`):** Unified device selection in `endpointIndex(..., allowName)` with name fallback disabled for managed capture devices, and treated enumeration/property-read failures for the watched endpoint as transient churn (`E_FAIL`).
+
+### Verification
+
+- **Build:** `cmake --build --preset release` — 0 warnings / 0 errors under `/W4 /WX`.
+- **CTest:** `ctest --preset release --output-on-failure` — **13/13 passed** in 14.69 s.
+- **60-second synthetic soak (`dsp_test.exe --soak 60`):** exit 0; `Packets 6000/6000, DSP >10ms 0, max ms 0.0174, fallback frames 0, expired 0, queue loss 0, underruns 0, drops 0, nonfinite samples 0`; `Input wakeups >10ms late 0, max ms 1.8601, DSP queue waits >10ms 0, max ms 0.6661, max submit-to-processed ms 0.6665`; `DSP ms (p50/p95/p99/p99.9): 0.1 0.1 0.1 0.1`; `Submit to processed ms (p50/p95/p99/p99.9): 0.1 0.1 0.1 0.2`.

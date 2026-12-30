@@ -21,7 +21,8 @@ class AudioTransport {
     float inputPeak = 0, outputPeak = 0;
     size_t lost = 0, expired = 0;
 public:
-    explicit AudioTransport(State& shared) : state(shared) {}
+    explicit AudioTransport(State& shared)
+        : state(shared), inGain(shared.inputGain), outGain(shared.outputGain) {}
 
     template<class Wake>
     void submit(const float* samples, unsigned frames, Wake wake) {

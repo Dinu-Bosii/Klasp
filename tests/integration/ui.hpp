@@ -100,6 +100,24 @@ void verifySettings(SettingsView& view) {
         view.updateSave(5200);
         view.saveIfDue(5900);
     }
+    {
+        auto file = view.destination.wstring() + L".preset";
+        auto preset = view.draft();
+        preset.stages[0].params.highPassHz = 250;
+        vstmic::exportPreset(file, preset, {});
+        if (!view.importConfig(file) || !peer.state->params[0].read(seen, values, 2) ||
+            values.highPassHz != 250 || restarts != 1)
+            throw hresult_error(E_FAIL, L"Same-chain preset did not reach running filter");
+        preset.stages[0].enabled = false;
+        vstmic::exportPreset(file, preset, {});
+        if (!view.importConfig(file) || peer.state->stage[0].enabled() || restarts != 1)
+            throw hresult_error(E_FAIL, L"Same-chain preset did not bypass running filter");
+        preset.stages[0].enabled = true;
+        vstmic::exportPreset(file, preset, {});
+        if (!view.importConfig(file) || !peer.state->stage[0].enabled() || restarts != 1)
+            throw hresult_error(E_FAIL, L"Same-chain preset did not restore running filter");
+        std::filesystem::remove(file);
+    }
     view.rack.controls[0][0].first.Value(112);
     view.flushOnClose();
     if (vstmic::readSettings(view.destination).stages[0].params.highPassHz != 112)
@@ -283,6 +301,10 @@ void verifySettings(SettingsView& view) {
         view.routingView.populate(view.get<ComboBox>(L"MicDevice"), b, L"id-1");
         if (view.get<ComboBox>(L"MicDevice").SelectedIndex() != 1)
             throw hresult_error(E_FAIL, L"Exact ID match failed when names collide");
+        b.pop_back();
+        view.routingView.populate(view.get<ComboBox>(L"MicDevice"), b, L"USB Mic");
+        if (view.get<ComboBox>(L"MicDevice").SelectedIndex() != -1)
+            throw hresult_error(E_FAIL, L"Unplugging a duplicate must not select the other microphone");
         view.routingView.inputs = prevInputs;
         view.routingView.outputs = prevOutputs;
         view.routingView.populate(view.get<ComboBox>(L"MicDevice"), view.routingView.inputs, L"capture");
@@ -372,13 +394,24 @@ void verifySettings(SettingsView& view) {
         view.stateDir = dstState;
         view.destination = dstSettings;
         view.restartAudio = [] { throw hresult_error(E_FAIL, L"Injected restart failure"); };
+        vstmic::saveSettings(dstSettings, R"({"input":"old","output":"out","chain":[]})");
         bool ok = view.importConfig(presetFile, dstState);
         auto savedSnap = dstState / (view.rack.stages[0].id + L".bin");
         ok = ok && view.restartFailed && std::filesystem::exists(savedSnap) &&
              std::filesystem::file_size(savedSnap) == 20 &&
              view.get<Button>(L"Apply").Visibility() == Visibility::Visible;
+        view.resetPluginInstance(0, view.rack.stages[0].id);
+        ok = ok && std::filesystem::exists(savedSnap);
         view.restartAudio = [] {};
-        ok = ok && view.commit(dstSettings, false) && !view.restartFailed;
+        ok = ok && view.commit(dstSettings, false) && !view.restartFailed &&
+             vstmic::readSettings(dstSettings.wstring() + L".bak").input == L"old";
+        view.restartAudio = [] { throw hresult_error(E_FAIL); };
+        ok = ok && view.importConfig(presetFile, dstState) && view.restartFailed;
+        view.get<Slider>(L"MicGain").Value(-9);
+        view.flushOnClose();
+        ok = ok && vstmic::readSettings(dstSettings).inputGain == -9;
+        peer.state->engineGeneration.increment();
+        view.refresh();
         view.stateDir = prevStateDir;
         view.destination = prevDest;
         view.restartAudio = prevRestart;

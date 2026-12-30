@@ -19,6 +19,7 @@ public:
     std::atomic<unsigned> zeroSampleCalls{0};
     std::atomic<unsigned> zeroSampleHadBuses{0};
     std::atomic<unsigned> silent64Calls{0};
+    std::atomic<int> receivedParams{0};
     std::atomic<bool> controllerDetached{false};
 
     tresult PLUGIN_API queryInterface(const TUID iid, void** obj) override {
@@ -60,8 +61,10 @@ public:
                 ++zeroSampleHadBuses;
             if (rejectZeroSample) return kInvalidArgument;
         }
-        if (data.inputParameterChanges && data.inputParameterChanges->getParameterCount() > 0)
+        if (data.inputParameterChanges && data.inputParameterChanges->getParameterCount() > 0) {
+            receivedParams += data.inputParameterChanges->getParameterCount();
             lookaheadFrames.store(480);
+        }
         if (data.numSamples == 0) return kResultOk;
         if (data.numSamples == 64 && data.inputs && data.inputs[0].channelBuffers32[0][0] == 0.f)
             ++silent64Calls;
@@ -168,7 +171,7 @@ int checkZeroSampleRejected() {
     std::jthread hostThread([&] {
         if (!waitReady(host)) return;
         Sleep(35);
-        replied.store(sendBlock(host, 480));
+        replied.store(sendBlock(host, 480) && LONG(host.block->latency) == 480);
         shutdown(host);
     });
     postTimer(editor, 10, [](HWND h, UINT, UINT_PTR id, DWORD) {
@@ -180,6 +183,18 @@ int checkZeroSampleRejected() {
     });
     serve(worker, &plugin, editor, snap);
     return (replied.load() && plugin.zeroSampleCalls.load() == 1 && plugin.lookaheadFrames.load() == 480) ? 0 : 30;
+}
+
+int checkShutdownBurst() {
+    auto name = uniqueChannel();
+    Channel host(name, true), worker(name, false);
+    FakePlugin plugin;
+    Snapshot snap(L"", &plugin, &plugin, &worker.block->stateWarning);
+    Editor editor(&plugin, L"Shutdown", snap);
+    for (unsigned i = 0; i < 8192; ++i) editor.performEdit(i % 513, i / 8192.);
+    std::jthread hostThread([&] { if (waitReady(host)) shutdown(host); });
+    serve(worker, &plugin, editor, snap);
+    return plugin.receivedParams == 513 ? 0 : 31;
 }
 
 int checkLiveCloseNoSilence() {
@@ -321,6 +336,7 @@ int wmain() {
     if (!rc) rc = checkReactivateException();
     if (!rc) rc = checkSplitLatencyFlush();
     if (!rc) rc = checkZeroSampleRejected();
+    if (!rc) rc = checkShutdownBurst();
     if (!rc) rc = checkLiveCloseNoSilence();
     if (!rc) rc = checkStandbyEditFlushes();
     if (!rc) rc = checkChannelBoundary();

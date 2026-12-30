@@ -1,4 +1,5 @@
 #pragma once
+#include "audio/delay_tap.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -71,7 +72,8 @@ public:
 class StageDelay {
     static constexpr unsigned fade = 240; // 5 ms
     std::array<float, 2 * DelayProbe::limit> history{};
-    unsigned cursor = 0, valid = 0, consecutive = 0, blend = 0;
+    DelayTap tap;
+    unsigned cursor = 0, consecutive = 0, blend = 0;
     float last[2]{};
     double correction[2]{};
     unsigned remaining = 0;
@@ -82,15 +84,18 @@ public:
         if (delay > DelayProbe::limit) delay = 0;
         if (!success) consecutive = 0;
         for (unsigned i = 0; i < frames; ++i) {
-            const bool usable = success && consecutive >= delay;
+            const bool settled = tap.advance(delay, dry[2*i] == 0.f && dry[2*i+1] == 0.f);
+            const bool usable = success && settled && consecutive >= delay;
             if (usable && !wasWet) blend = 0;
             if (!usable && wasWet) remaining = fade;
             if (success && consecutive < DelayProbe::limit) ++consecutive;
             if (usable && blend < fade) ++blend;
-            unsigned tap = (cursor + DelayProbe::limit - delay) % DelayProbe::limit;
             for (unsigned c = 0; c < 2; ++c) {
                 const auto k = 2*i+c;
-                const float aligned = delay && valid >= delay ? history[2*tap+c] : dry[k];
+                const float aligned = tap.sample([&](unsigned lag) {
+                    if (!lag) return dry[k];
+                    return history[2*((cursor + DelayProbe::limit - lag) % DelayProbe::limit) + c];
+                });
                 history[2*cursor+c] = dry[k];
                 float value = usable ? std::lerp(aligned, wet[k], float(blend)/fade) : aligned;
                 // The worker cannot provide a tail after a crash. Decay the
@@ -106,7 +111,6 @@ public:
             if (remaining) --remaining;
             wasWet = usable;
             cursor = (cursor + 1) % DelayProbe::limit;
-            if (valid < DelayProbe::limit) ++valid;
         }
     }
 };

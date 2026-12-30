@@ -13,6 +13,7 @@ struct Rack {
     std::vector<Stage> stages, catalog;
     std::vector<size_t> liveIndex;
     std::vector<bool> liveEnabled;
+    bool awaitingRestart = false;
     std::vector<bool> expanded;
     void syncRows() {
         liveIndex.clear();
@@ -427,7 +428,7 @@ struct Rack {
             editorEnabled.push_back(true);
             if (s.kind == L"vst3") {
                 edit.Click([this, i](auto&&, auto&&) {
-                    view.engine.openEditor(liveIndex.at(i));
+                    if (!awaitingRestart) view.engine.openEditor(liveIndex.at(i));
                 });
                 std::error_code ec;
                 ToolTipService::SetToolTip(name, box_value(hstring(s.path)));
@@ -523,8 +524,8 @@ struct Rack {
     void refreshLevels() {
         for (size_t i = 0; i < rows.size(); ++i) {
             size_t index = liveIndex.at(i);
-            bool current = index < vstmic::EngineClient::slots && index < liveEnabled.size();
-            auto slot = view.engine.level(index);
+            bool current = !awaitingRestart && index < vstmic::EngineClient::slots && index < liveEnabled.size();
+            auto slot = view.engine.level(current ? index : vstmic::EngineClient::slots);
             const wchar_t* reason = !current ? L"Pending" : !liveEnabled[index] ? L"Off" :
                 !view.engine.active() ? (view.engine.starting() && stages[i].kind == L"vst3" ? L"Loading" : nullptr) :
                 view.engine.bypassed() ? L"Bypassed" :

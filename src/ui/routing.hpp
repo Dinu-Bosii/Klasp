@@ -7,28 +7,17 @@ struct Routing {
     ComPtr<IMMDeviceEnumerator> enumerator;
     std::vector<Endpoint> inputs, outputs;
     explicit Routing(View& owner) : view(owner) {}
-    static void populate(ComboBox box, std::vector<Endpoint>& devices, const std::wstring& chosen) {
+    static void populate(ComboBox box, std::vector<Endpoint>& devices, const std::wstring& chosen,
+                         bool allowName = false) {
         box.Items().Clear();
-        int selected = -1;
-        int nameMatch = -1;
-        int nameMatches = 0;
-        for (size_t i = 0; i < devices.size(); ++i) {
-            auto& e = devices[i];
-            if (!chosen.empty()) {
-                if (e.id == chosen) selected = int(i);
-                else if (e.name == chosen) { nameMatch = int(i); ++nameMatches; }
-            }
-            box.Items().Append(box_value(hstring(e.name)));
+        int selected = endpointIndex(devices, chosen, allowName);
+        for (auto& e : devices) box.Items().Append(box_value(hstring(e.name)));
+        if (selected == missingEndpoint && !chosen.empty()) {
+            selected = int(devices.size());
+            devices.push_back({L"Unavailable", chosen, {}});
+            box.Items().Append(box_value(L"Unavailable · reconnect or select a device"));
         }
-        if (selected < 0 && !chosen.empty()) {
-            if (nameMatches == 1) selected = nameMatch;
-            else if (nameMatches == 0) {
-                selected = int(devices.size());
-                devices.push_back({L"Unavailable", chosen, {}});
-                box.Items().Append(box_value(L"Unavailable · reconnect or select a device"));
-            }
-        }
-        box.SelectedIndex(selected);
+        box.SelectedIndex(selected == chooseEndpoint ? -1 : selected);
     }
 
     void devices(std::wstring source, std::wstring destination) {
@@ -39,7 +28,7 @@ struct Routing {
         inputs = std::move(in);
         outputs = std::move(out);
         populate(view.get<ComboBox>(L"MicDevice"), inputs, source);
-        populate(view.get<ComboBox>(L"CableDevice"), outputs, destination);
+        populate(view.get<ComboBox>(L"CableDevice"), outputs, destination, true);
     }
 
     bool selected() {
