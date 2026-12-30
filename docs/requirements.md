@@ -41,7 +41,15 @@ Klasp v0.5.0 includes tray diagnostics, live effect controls, autosave, configur
 
 The [eight-hour synthetic soak](reliability.md#2026-12-22--eight-hour-synthetic-soak), [live hardware continuity checks](reliability.md#2026-12-22--live-hardware-continuity-verification), and [performance benchmark baseline](reliability.md#2026-12-24--performance-benchmark-baseline) passed. Windows CI builds Release, runs tests except the interactive WinUI settings test (which passes locally), and publishes both `Klasp-Setup-x64.exe` and `Klasp-windows-x64.zip` with SHA-256 checksums.
 
-The required v1.0 features are complete. Two optional follow-ups remain.
+### Pre-release priority — audio quality during continuous use
+
+Klasp is a lightweight live microphone VST host. Choose the simplest approach with the lowest measured CPU and memory use that preserves audio quality, latency and reliability. Keep one automatic mode.
+
+- [ ] **Smooth clock drift correction.** Test matched and drifting clocks with different capture and render packet sizes. Filter out scheduling jitter so matched clocks settle at normal speed. Keep buffer occupancy bounded and preserve recovery near empty or full.
+- [ ] **Improve interpolation.** Compare the current linear method with a short windowed-sinc filter using precomputed coefficients. Try 16 taps first and evaluate 32 only if needed. Target less than 0.1 dB of gain error through 16 kHz and less than 0.5 dB at 20 kHz across fractional sample positions.
+- [ ] **Verify the cost.** Benchmark against the current build with an empty chain and representative plugins. Record CPU, memory, worst-case render time and end-to-end latency. Require no allocations during audio processing, no added end-to-end latency and no increase in underruns, drops or fallback during sustained tests.
+
+### Optional follow-ups
 
 1. **Extended hardware soak.** Measure memory use and performance over a long session on real devices.
 2. **Per-stage controls.** Decide whether to keep the single toggle with 20-second hybrid warm standby or split it into Bypass (keep the plugin loaded) and Power Off (unload it immediately).
