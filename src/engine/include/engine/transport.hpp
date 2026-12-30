@@ -27,10 +27,8 @@ public:
     void submit(const float* samples, unsigned frames, Wake wake) {
         while (frames) {
             unsigned n = std::min(frames, Block::limit);
-            if (samples) {
-                for (unsigned i = 0; i < 2 * n; ++i)
-                    scratch[i] = std::isfinite(samples[i]) ? samples[i] : 0.f;
-            } else std::fill_n(scratch.data(), 2 * n, 0.f);
+            if (samples) std::copy_n(samples, 2 * n, scratch.data());
+            else std::fill_n(scratch.data(), 2 * n, 0.f);
             inGain.apply(scratch.data(), n, state.inputGain);
             inputWindow.observe(scratch.data(), n);
             if (state.mute) std::fill_n(scratch.data(), 2*n, 0.f);

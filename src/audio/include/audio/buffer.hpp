@@ -45,8 +45,9 @@ public:
         while (frames--) {
             float sample = 0;
             if (src) {
-                for (size_t c = 0; c < channels; ++c) sample += *src++;
-                sample /= float(channels);
+                double sum = 0;
+                for (size_t c = 0; c < channels; ++c) sum += *src++;
+                sample = float(sum / double(channels));
             }
             if (count == data.size()) {
                 read = (read + 1) % data.size();

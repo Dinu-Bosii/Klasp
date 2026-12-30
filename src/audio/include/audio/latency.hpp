@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <optional>
 
 namespace vstmic {
@@ -30,6 +31,7 @@ private:
             const float* x = input.data() + (start - lag);
             float dot = 0;
             for (unsigned i = 0; i < window; ++i) dot += x[i] * y[i];
+            if (!std::isfinite(dot)) return {};
             const double score = std::abs(double(dot)) / std::sqrt(power * energy);
             scores[lag] = float(score);
             if (score > best) { best = score; delay = lag; }
@@ -70,7 +72,8 @@ class StageDelay {
     static constexpr unsigned fade = 240; // 5 ms
     std::array<float, 2 * DelayProbe::limit> history{};
     unsigned cursor = 0, valid = 0, consecutive = 0, blend = 0;
-    float last[2]{}, correction[2]{};
+    float last[2]{};
+    double correction[2]{};
     unsigned remaining = 0;
     bool wasWet = false;
 public:
@@ -92,9 +95,13 @@ public:
                 float value = usable ? std::lerp(aligned, wet[k], float(blend)/fade) : aligned;
                 // The worker cannot provide a tail after a crash. Decay the
                 // boundary offset instead of replaying an old output block.
-                if (remaining == fade) correction[c] = last[c] - value;
-                if (remaining) value += correction[c] * (float(remaining)/fade);
-                last[c] = wet[k] = value;
+                if (remaining == fade) correction[c] = double(last[c]) - value;
+                if (remaining) {
+                    const double adjusted = value + correction[c] * (double(remaining)/fade);
+                    constexpr double limit = std::numeric_limits<float>::max();
+                    value = float(std::clamp(adjusted, -limit, limit));
+                }
+                last[c] = wet[k] = std::isnormal(value) ? value : 0.f;
             }
             if (remaining) --remaining;
             wasWet = usable;

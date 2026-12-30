@@ -23,7 +23,8 @@ int route(IMMDevice* mic, IMMDevice* cable, unsigned probe, bool effects, State&
     auto audio = std::make_unique<AudioTransport>(state);
     AudioPriority priority;
 
-    HANDLE events[]{stopEvent, input.ready.handle, output.ready.handle};
+    // Capture is serviced on either wake. Give a pending render event priority.
+    HANDLE events[]{stopEvent, output.ready.handle, input.ready.handle};
     std::wcout << (probe ? L"Testing locally with silent output.\n" :
                            L"Routing to selected output. Ctrl+C stops.\n");
 
@@ -54,15 +55,14 @@ int route(IMMDevice* mic, IMMDevice* cable, unsigned probe, bool effects, State&
         if (result == WAIT_FAILED) throw HRESULT_FROM_WIN32(GetLastError());
         if (result == WAIT_TIMEOUT) throw HRESULT_FROM_WIN32(ERROR_TIMEOUT);
         audio->drain();
-        capture(source.Get(), [&](const float* samples, unsigned n) {
+        capture(source.Get(), input.capacity, [&](const float* samples, unsigned n) {
             audio->submit(samples, n, [&] { SetEvent(work.handle); });
         });
-        if (result != WAIT_OBJECT_0 + 2) continue;
+        if (result != WAIT_OBJECT_0 + 1) continue;
         UINT32 padding;
         check(output.client->GetCurrentPadding(&padding));
         if (padding >= output.capacity) continue;
         UINT32 frames = output.capacity - padding;
-        if (!frames) continue;
         while (frames) {
             UINT32 chunk = std::min<UINT32>(frames, Block::limit);
             check(writeOutput(*sink.Get(), *audio, state, chunk, probe != 0));

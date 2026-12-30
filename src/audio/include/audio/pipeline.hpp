@@ -30,7 +30,7 @@ public:
         packet.frames = frames;
         packet.start = start;
         for (size_t i = 0; i < frames * 2; i += 2) {
-            float mono = stereo ? 0.5f * (stereo[i] + stereo[i+1]) : 0;
+            float mono = stereo ? float(0.5 * (double(stereo[i]) + stereo[i+1])) : 0;
             packet.samples[i] = packet.samples[i+1] = mono;
         }
         submitted.store(n+1, std::memory_order_release);

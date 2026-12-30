@@ -1,4 +1,5 @@
 #pragma once
+#include "dsp/sample.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -11,6 +12,7 @@ public:
     void apply(float* stereo, unsigned frames, int tenths) {
         if (!frames) return;
         if (tenths == 0 && current == 1.f) {
+            for (unsigned i = 0; i < 2 * frames; ++i) stereo[i] = cleanSample(stereo[i]);
             previous = 0;
             return;
         }
@@ -20,8 +22,8 @@ public:
         const float delta = (target - current) / float(frames);
         for (unsigned i = 0; i < frames; ++i) {
             current += delta;
-            stereo[2*i] *= current;
-            stereo[2*i+1] *= current;
+            stereo[2*i] = cleanSample(cleanSample(stereo[2*i]) * current);
+            stereo[2*i+1] = cleanSample(cleanSample(stereo[2*i+1]) * current);
         }
         current = target;
     }

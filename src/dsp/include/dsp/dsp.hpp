@@ -1,5 +1,6 @@
 #pragma once
 #include "config/parameters.hpp"
+#include "dsp/sample.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -41,17 +42,17 @@ public:
     void apply(float* stereo, unsigned frames) {
         auto s0 = state[0], s1 = state[1];
         for (unsigned i = 0; i < frames * 2; i += 2) {
-            const double inL = stereo[i];
+            const double inL = cleanSample(stereo[i]);
             const double outL = b0 * inL + s0.x;
             s0.x = b1 * inL - a1 * outL + s0.y;
             s0.y = b2 * inL - a2 * outL;
-            stereo[i] = float(outL);
+            stereo[i] = cleanSample(float(outL));
 
-            const double inR = stereo[i + 1];
+            const double inR = cleanSample(stereo[i + 1]);
             const double outR = b0 * inR + s1.x;
             s1.x = b1 * inR - a1 * outR + s1.y;
             s1.y = b2 * inR - a2 * outR;
-            stereo[i + 1] = float(outR);
+            stereo[i + 1] = cleanSample(float(outR));
         }
         if (std::abs(s0.x) + std::abs(s0.y) < 1e-25) s0 = {};
         if (std::abs(s1.x) + std::abs(s1.y) < 1e-25) s1 = {};
@@ -76,12 +77,13 @@ public:
 
     void apply(float* stereo, unsigned frames) {
         for (unsigned i = 0; i < frames * 2; i += 2) {
-            const double level = std::max(std::abs(stereo[i]), std::abs(stereo[i+1]));
+            const double left = cleanSample(stereo[i]), right = cleanSample(stereo[i+1]);
+            const double level = std::max(std::abs(left), std::abs(right));
             const double coeff = level > envelope ? attack : release;
             envelope = level + (envelope - level) * coeff;
             const double gain = makeup * (envelope > threshold ? std::pow(envelope / threshold, slope) : 1);
-            stereo[i] = float(stereo[i] * gain);
-            stereo[i+1] = float(stereo[i+1] * gain);
+            stereo[i] = cleanSample(float(left * gain));
+            stereo[i+1] = cleanSample(float(right * gain));
         }
         if (envelope < 1e-25) envelope = 0;
     }
@@ -130,18 +132,19 @@ public:
     void apply(float* stereo, unsigned frames) {
         if (!lookahead) {
             for (unsigned i = 0; i < frames * 2; i += 2) {
-                const double level = std::max(std::abs(stereo[i]), std::abs(stereo[i + 1]));
+                const double left = cleanSample(stereo[i]), right = cleanSample(stereo[i+1]);
+                const double level = std::max(std::abs(left), std::abs(right));
                 const double desired = level > ceiling ? ceiling / level : 1.0;
-                gain = desired < gain ? desired : 1.0 - (1.0 - gain) * release;
-                stereo[i] = float(stereo[i] * gain);
-                stereo[i + 1] = float(stereo[i + 1] * gain);
+                gain = std::min(desired, 1.0 - (1.0 - gain) * release);
+                stereo[i] = cleanSample(float(left * gain));
+                stereo[i + 1] = cleanSample(float(right * gain));
             }
             if (1.0 - gain < 1e-12) gain = 1.0;
             return;
         }
         for (unsigned i = 0; i < frames * 2; i += 2) {
-            const float inL = stereo[i];
-            const float inR = stereo[i + 1];
+            const float inL = cleanSample(stereo[i]);
+            const float inR = cleanSample(stereo[i + 1]);
             const double inLevel = std::max(std::abs(double(inL)), std::abs(double(inR)));
             const float nextTarget = inLevel > ceiling ? float(ceiling / inLevel) : 1.0f;
             const float evicted = targetWindow[cursor];
@@ -165,8 +168,8 @@ public:
 
             const double outLevel = std::max(std::abs(double(outL)), std::abs(double(outR)));
             const double applied = (outLevel * gain > ceiling && outLevel > 0) ? ceiling / outLevel : gain;
-            stereo[i] = float(outL * applied);
-            stereo[i + 1] = float(outR * applied);
+            stereo[i] = cleanSample(float(outL * applied));
+            stereo[i + 1] = cleanSample(float(outR * applied));
         }
         if (1.0 - gain < 1e-12) gain = 1.0;
     }

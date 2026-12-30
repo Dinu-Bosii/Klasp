@@ -1,6 +1,7 @@
 #include "dsp/dsp.hpp"
 #include "dsp/gain.hpp"
 #include <stdexcept>
+#include <limits>
 
 using namespace vstmic;
 static double response(Biquad filter, double hz, int channel) {
@@ -45,6 +46,20 @@ int main() {
     for (int channel : {0, 1})
         if (int result = checkChannel(channel)) return result;
 
+    auto recovers = [](auto processor) {
+        float bad[]{NAN, INFINITY, -INFINITY, NAN};
+        processor.apply(bad, 2);
+        for (float v : bad) if (v != 0) return false;
+        float good[]{0.1f, -0.1f};
+        processor.apply(good, 1);
+        return good[0] > 0 && good[1] < 0 && std::isfinite(good[0]) && std::isfinite(good[1]);
+    };
+    if (!recovers(Biquad::highPass(80)) || !recovers(Compressor(Settings{})) ||
+        !recovers(Limiter(Settings{}))) return 18;
+    float extremes[]{std::numeric_limits<float>::max(), std::numeric_limits<float>::denorm_min()};
+    Gain{}.apply(extremes, 1, 180);
+    if (!std::isfinite(extremes[0]) || extremes[1] != 0) return 19;
+
     Gain gain;
     auto ramp = [&](int dbTenths, float midpoint, float endpoint) {
         float pair[]{1, -1, 1, -1};
@@ -69,6 +84,10 @@ int main() {
     if (!std::isfinite(peak[0]) || !std::isfinite(peak[1]) ||
         std::abs(peak[1] + ceiling) > 0.0001f ||
         std::abs(peak[0] - 0.5f * ceiling) > 0.0001f) return 12;
+    // Release must not lift a slightly smaller second peak above the ceiling.
+    float second[]{0.99999f, -0.99999f};
+    lim.apply(second, 1);
+    if (std::abs(second[0]) > ceiling || std::abs(second[1]) > ceiling) return 20;
     float tail[2]{0.1f, 0.1f};
     for (int i = 0; i < 48000; ++i) {
         tail[0] = tail[1] = 0.1f;
@@ -79,11 +98,14 @@ int main() {
     // Lookahead limiter: reports 144 frames latency, clamps peaks cleanly with no overshoot.
     limCfg.limiterLookahead = 1;
     Limiter look(limCfg);
+    float corrupt[]{NAN, INFINITY};
+    look.apply(corrupt, 1);
     if (look.latency() != Limiter::lookaheadFrames) return 14;
     float silent[2]{};
     for (unsigned i = 0; i < Limiter::lookaheadFrames; ++i) {
         silent[0] = silent[1] = 0.f;
         look.apply(silent, 1);
+        if (silent[0] != 0 || silent[1] != 0) return 21;
     }
     float maxAbs = 0, peakAtDelay = 0;
     for (int i = 0; i < 350; ++i) {
