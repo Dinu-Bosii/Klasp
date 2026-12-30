@@ -51,48 +51,47 @@ Name: "{autoprograms}\VSTMic"; Filename: "{app}\VSTMic.exe"
 Name: "{autodesktop}\VSTMic"; Filename: "{app}\VSTMic.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /passive /norestart"; StatusMsg: "Installing Visual C++ x64 Runtime..."; Tasks: vcredist; Flags: waituntilterminated shellexec
-Filename: "{tmp}\WindowsAppRuntimeInstall-x64.exe"; Parameters: "--quiet"; StatusMsg: "Installing Windows App Runtime 1.7..."; Tasks: winappruntime; Flags: waituntilterminated shellexec
 Filename: "{app}\VSTMic.exe"; Description: "{cm:LaunchProgram,VSTMic}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+const
+  VCKey = 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64';
+  PackagesKey = 'Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages';
+  VCFile = 'vc_redist.x64.exe';
+  RuntimeFile = 'WindowsAppRuntimeInstall-x64.exe';
+
 var
   DownloadPage: TDownloadWizardPage;
+  RuntimeNeedsRestart: Boolean;
 
 function NeedsVCRedist: Boolean;
 var
-  Installed: Cardinal;
+  Installed, Major, Minor: Cardinal;
 begin
-  Result := not (RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Installed', Installed) and (Installed = 1));
+  Result := not (
+    RegQueryDWordValue(HKLM64, VCKey, 'Installed', Installed) and (Installed = 1) and
+    RegQueryDWordValue(HKLM64, VCKey, 'Major', Major) and
+    ((Major > 14) or ((Major = 14) and
+      RegQueryDWordValue(HKLM64, VCKey, 'Minor', Minor) and (Minor >= 40))));
 end;
 
-function HasWinAppRuntimeInKey(RootKey: Integer; const SubKey: String): Boolean;
+function NeedsWinAppRuntime: Boolean;
 var
   Names: TArrayOfString;
   I: Integer;
   LowerName: String;
 begin
-  Result := False;
-  if RegGetSubkeyNames(RootKey, SubKey, Names) then
-  begin
+  Result := True;
+  if RegGetSubkeyNames(HKCU, PackagesKey, Names) then
     for I := 0 to GetArrayLength(Names) - 1 do
     begin
       LowerName := Lowercase(Names[I]);
       if (Pos('microsoft.windowsappruntime.1.7_', LowerName) = 1) and (Pos('_x64__', LowerName) > 0) then
       begin
-        Result := True;
+        Result := False;
         Exit;
       end;
     end;
-  end;
-end;
-
-function NeedsWinAppRuntime: Boolean;
-begin
-  Result := not (
-    HasWinAppRuntimeInKey(HKLM64, 'SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages') or
-    HasWinAppRuntimeInKey(HKCU, 'Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages')
-  );
 end;
 
 procedure InitializeWizard;
@@ -100,29 +99,63 @@ begin
   DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc), nil);
 end;
 
-function NextButtonClick(CurPageID: Integer): Boolean;
+function InstallRuntime(const FileName, Params: String): String;
+var
+  Code: Integer;
 begin
-  Result := True;
-  if (CurPageID = wpReady) and (WizardIsTaskSelected('vcredist') or WizardIsTaskSelected('winappruntime')) then
-  begin
-    DownloadPage.Clear;
-    if WizardIsTaskSelected('vcredist') then
-      DownloadPage.Add('https://aka.ms/vs/17/release/vc_redist.x64.exe', 'vc_redist.x64.exe', '');
-    if WizardIsTaskSelected('winappruntime') then
-      DownloadPage.Add('https://aka.ms/windowsappsdk/1.7/latest/windowsappruntimeinstall-x64.exe', 'WindowsAppRuntimeInstall-x64.exe', '');
+  Result := '';
+  if not ShellExec('', ExpandConstant('{tmp}\') + FileName, Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
+    Result := Format('Could not start %s. %s (error %d).', [FileName, SysErrorMessage(Code), Code])
+  else if Code = 3010 then
+    RuntimeNeedsRestart := True
+  else if (Code <> 0) and not ((FileName = VCFile) and (Code = 1638)) then
+    Result := Format('%s failed with exit code %d. Install the runtime manually and retry setup.', [FileName, Code]);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  InstallVC, InstallWinApp: Boolean;
+begin
+  Result := '';
+  InstallVC := NeedsVCRedist and (WizardSilent or WizardIsTaskSelected('vcredist'));
+  InstallWinApp := NeedsWinAppRuntime and (WizardSilent or WizardIsTaskSelected('winappruntime'));
+  if not (InstallVC or InstallWinApp) then
+    Exit;
+
+  DownloadPage.Clear;
+  if InstallVC then
+    DownloadPage.Add('https://aka.ms/vs/17/release/vc_redist.x64.exe', VCFile, '');
+  if InstallWinApp then
+    DownloadPage.Add('https://aka.ms/windowsappsdk/1.7/latest/windowsappruntimeinstall-x64.exe', RuntimeFile, '');
+  if not WizardSilent then
     DownloadPage.Show;
+  try
     try
-      try
-        DownloadPage.Download;
-      except
-        if DownloadPage.AbortedByUser then
-          Log('Runtime download aborted by user.')
-        else
-          SuppressibleMsgBox(AddPeriod(GetExceptionMessage), mbCriticalError, MB_OK, IDOK);
-        Result := False;
-      end;
-    finally
-      DownloadPage.Hide;
+      DownloadPage.Download;
+    except
+      if DownloadPage.AbortedByUser then
+        Result := 'Runtime download cancelled. Retry setup to install the missing prerequisites.'
+      else
+        Result := 'Runtime download failed. ' + GetExceptionMessage;
+      Exit;
     end;
+  finally
+    if not WizardSilent then
+      DownloadPage.Hide;
   end;
+
+  if InstallVC then
+  begin
+    if WizardSilent then
+      Result := InstallRuntime(VCFile, '/install /quiet /norestart')
+    else
+      Result := InstallRuntime(VCFile, '/install /passive /norestart');
+  end;
+  if (Result = '') and InstallWinApp then
+    Result := InstallRuntime(RuntimeFile, '--quiet');
+end;
+
+function NeedRestart: Boolean;
+begin
+  Result := RuntimeNeedsRestart;
 end;

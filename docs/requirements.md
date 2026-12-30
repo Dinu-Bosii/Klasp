@@ -37,12 +37,14 @@ Expose queue losses, fallback frames, underruns, per-plugin bypass reasons and m
 
 ## Roadmap (v1.0 scope)
 
-As of 26 December 2026, tray diagnostics, live built-in effect edits, automatic saves, configuration import and export, per-instance reset to defaults, live status-bar latency, CPU, and memory readout, device-unavailability alerts, live per-stage toggling with 20-second hybrid warm standby, UI alignment refinements, the symmetric interlocking chain icon and header, the Inno Setup installer, and v1.0 documentation are complete. The [eight-hour synthetic soak](reliability.md#2026-12-22--eight-hour-synthetic-soak), [live hardware continuity checks](reliability.md#2026-12-22--live-hardware-continuity-verification), and [performance benchmark baseline](reliability.md#2026-12-24--performance-benchmark-baseline) passed. Windows CI builds Release, runs tests except the interactive WinUI settings test (which passes locally), and publishes both `VSTMic-Setup-x64.exe` and `VSTMic-windows-x64.zip` with SHA-256 checksums.
+VSTMic v0.4.5 includes tray diagnostics, live effect controls, autosave, configuration import and export, per-instance reset, resource and latency readouts, and device alerts. The installer downloads missing runtimes on demand.
 
-All non-optional v1.0 scope items are complete. Only one optional follow-up remains:
+The [eight-hour synthetic soak](reliability.md#2026-12-22--eight-hour-synthetic-soak), [live hardware continuity checks](reliability.md#2026-12-22--live-hardware-continuity-verification), and [performance benchmark baseline](reliability.md#2026-12-24--performance-benchmark-baseline) passed. Windows CI builds Release, runs tests except the interactive WinUI settings test (which passes locally), and publishes both `VSTMic-Setup-x64.exe` and `VSTMic-windows-x64.zip` with SHA-256 checksums.
 
-1. **Optional extended hardware soak.** Measure long-running memory stability and performance on real devices.
-2. **Evaluate separate per-stage Bypass vs Power Off.** Decide whether to keep the single toggle with 20-second hybrid warm standby or split it into a Bypass button (stays loaded in memory) and a Power Off button (unloads immediately).
+The required v1.0 features are complete. Two optional follow-ups remain.
+
+1. **Extended hardware soak.** Measure memory use and performance over a long session on real devices.
+2. **Per-stage controls.** Decide whether to keep the single toggle with 20-second hybrid warm standby or split it into Bypass (keep the plugin loaded) and Power Off (unload it immediately).
 
 ## Performance validation
 
