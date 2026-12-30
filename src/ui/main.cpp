@@ -34,8 +34,8 @@ LRESULT CALLBACK caption(HWND h, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWOR
         RECT client{};
         GetClientRect(h, &client);
         auto dpi = GetDpiForWindow(h);
-        auto width = MulDiv(46, dpi, 96);
-        RECT minimize{client.right - 3*width, 0, client.right - 2*width, MulDiv(32, dpi, 96)};
+        auto side = MulDiv(48, dpi, 96);
+        RECT minimize{client.right - 3*side, 0, client.right - 2*side, side};
         if (PtInRect(&minimize, p)) {
             ShowWindow(h, SW_HIDE);
             return 0;

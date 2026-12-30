@@ -283,6 +283,7 @@ struct SettingsView : View {
         try { rack.readRows(); } catch (...) {}
         auto prevStages = rack.stages;
         auto prevLive = rack.liveIndex;
+        auto prevExpanded = rack.expanded;
         auto prevPending = pendingStates;
         auto prevIn = get<Slider>(L"MicGain").Value();
         auto prevOut = get<Slider>(L"CableGain").Value();
@@ -291,6 +292,7 @@ struct SettingsView : View {
             importing = true;
             rack.stages = std::move(prevStages);
             rack.liveIndex = std::move(prevLive);
+            rack.expanded = std::move(prevExpanded);
             pendingStates = std::move(prevPending);
             get<Slider>(L"MicGain").Value(prevIn);
             get<Slider>(L"CableGain").Value(prevOut);
@@ -304,6 +306,7 @@ struct SettingsView : View {
         importing = true;
         try {
             rack.stages = std::move(nextStages);
+            rack.expanded.clear();
             rack.liveIndex.assign(rack.stages.size(), vstmic::EngineClient::slots);
             pendingStates = willCommit ? std::unordered_map<std::wstring, std::vector<unsigned char>>{}
                                        : std::move(nextPending);
@@ -361,6 +364,7 @@ struct SettingsView : View {
         devicesSeen = engine.deviceRevision();
         applied = s.stages;
         rack.stages = s.stages;
+        rack.expanded.clear();
         rack.syncRows();
         inputMeter.emplace(get<Grid>(L"MicMeter"), get<TextBlock>(L"MicLevel"));
         outputMeter.emplace(get<Grid>(L"CableMeter"), get<TextBlock>(L"CableLevel"));

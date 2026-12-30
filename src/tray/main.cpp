@@ -174,6 +174,7 @@ class Tray {
     }
 
     void launch() {
+        testTicks = 0;
         if (state.phase != Phase::restarting) phase(Phase::loading);
         auto exe = executableDir() / L"VSTMic.Engine.exe";
         auto command = L"\"" + exe.wstring() + L"\" --managed saved " + name;
@@ -329,7 +330,7 @@ class Tray {
         idleTicks = 0;
         if (progress.silentTicks) recovery.interrupted();
         else recovery.progress(GetTickCount64());
-        if (testing) {
+        if (testing && health == Phase::streaming) {
             // The test flag forces silence independently of both user controls.
             // Step once per healthy 1 s tick so low-latency render periods cannot skip phases.
             if (++testTicks > 5) PostQuitMessage(state.faults ? 3 : 0);
@@ -466,6 +467,8 @@ public:
             if (!Shell_NotifyIconW(NIM_ADD, &icon))
                 Shell_NotifyIconW(NIM_MODIFY, &icon);
         }
+        else if (msg == WM_MENUCHAR && activeMenu)
+            return activeMenu->menuChar(reinterpret_cast<HMENU>(l), LOWORD(w));
         else if (msg == WM_MEASUREITEM && w == 0 && activeMenu) {
             activeMenu->measure(reinterpret_cast<MEASUREITEMSTRUCT*>(l));
             return TRUE;

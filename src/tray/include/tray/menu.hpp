@@ -1,14 +1,22 @@
 #pragma once
 #include "tray/icon.hpp"
 #include <windows.h>
+#include <cwctype>
 #include <deque>
 #include <string>
 
 namespace vstmic {
 
+inline bool isHighContrast() {
+    HIGHCONTRASTW hc{};
+    hc.cbSize = sizeof(hc);
+    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) &&
+           (hc.dwFlags & HCF_HIGHCONTRASTON) != 0;
+}
+
 inline void enableDarkMenus() {
     static bool initialized = false;
-    if (initialized) return;
+    if (initialized || isHighContrast()) return;
     initialized = true;
     auto uxtheme = LoadLibraryW(L"uxtheme.dll");
     if (!uxtheme) return;
@@ -20,13 +28,6 @@ inline void enableDarkMenus() {
         GetProcAddress(uxtheme, MAKEINTRESOURCEA(136)));
     if (setMode) setMode(2); // ForceDark
     if (flushThemes) flushThemes();
-}
-
-inline bool isHighContrast() {
-    HIGHCONTRASTW hc{};
-    hc.cbSize = sizeof(hc);
-    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) &&
-           (hc.dwFlags & HCF_HIGHCONTRASTON) != 0;
 }
 
 class TrayMenu {
@@ -198,6 +199,26 @@ public:
         AppendMenuW(menu, MF_OWNERDRAW | MF_SEPARATOR, 0, reinterpret_cast<LPCWSTR>(item));
     }
 
+    LRESULT menuChar(HMENU menu, wchar_t ch) const {
+        const int count = GetMenuItemCount(menu);
+        for (int idx = 0; idx < count; ++idx) {
+            MENUITEMINFOW info{sizeof(info)};
+            info.fMask = MIIM_DATA | MIIM_STATE | MIIM_FTYPE;
+            if (!GetMenuItemInfoW(menu, idx, TRUE, &info) ||
+                !(info.fType & MFT_OWNERDRAW) || (info.fState & MFS_DISABLED)) continue;
+            auto item = reinterpret_cast<const Item*>(info.dwItemData);
+            if (!item || item->kind != Kind::action) continue;
+            const auto& label = item->text;
+            for (size_t i = 0; i + 1 < label.size(); ++i) {
+                if (label[i] != L'&') continue;
+                if (label[++i] == L'&') continue;
+                if (std::towlower(label[i]) == std::towlower(ch))
+                    return MAKELRESULT(idx, MNC_EXECUTE);
+            }
+        }
+        return MAKELRESULT(0, MNC_IGNORE);
+    }
+
     void measure(MEASUREITEMSTRUCT* mis) const {
         if (!mis || mis->CtlType != ODT_MENU) return;
         auto item = reinterpret_cast<const Item*>(mis->itemData);
@@ -325,11 +346,13 @@ public:
                 auto hoverBrush = CreateSolidBrush(checked ? checkedHoverBgColor : hoverBgColor);
                 auto borderPen = CreatePen(PS_SOLID, 1, hoverBorderColor);
                 if (hoverBrush && borderPen) {
-                    SelectObject(dc, hoverBrush);
-                    SelectObject(dc, borderPen);
+                    auto oldBrush = SelectObject(dc, hoverBrush);
+                    auto oldPen = SelectObject(dc, borderPen);
                     int r = scale(6);
                     RoundRect(dc, rc.left + scale(5), rc.top + scale(2),
                               rc.right - scale(5), rc.bottom - scale(2), r, r);
+                    SelectObject(dc, oldPen);
+                    SelectObject(dc, oldBrush);
                 }
                 if (borderPen) DeleteObject(borderPen);
                 if (hoverBrush) DeleteObject(hoverBrush);
@@ -339,10 +362,12 @@ public:
                 int pillTop = rc.top + (rc.bottom - rc.top - pillH) / 2;
                 auto pillBrush = CreateSolidBrush(disabled ? textMuted : accentColor);
                 if (pillBrush) {
-                    SelectObject(dc, GetStockObject(NULL_PEN));
-                    SelectObject(dc, pillBrush);
+                    auto oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
+                    auto oldBrush = SelectObject(dc, pillBrush);
                     RoundRect(dc, rc.left + scale(5), pillTop,
                               rc.left + scale(8), pillTop + pillH, scale(2), scale(2));
+                    SelectObject(dc, oldBrush);
+                    SelectObject(dc, oldPen);
                     DeleteObject(pillBrush);
                 }
             }

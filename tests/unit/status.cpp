@@ -5,6 +5,40 @@
 #include "tray/menu.hpp"
 #include <string_view>
 
+static bool checkMenuDrawing(const vstmic::TrayMenu& styled, HMENU popup, HMENU diag) {
+    auto dc = CreateCompatibleDC(nullptr);
+    if (!dc) return false;
+    auto bitmap = CreateBitmap(320, 64, 1, 32, nullptr);
+    auto previous = bitmap ? SelectObject(dc, bitmap) : nullptr;
+    auto draw = [&](HMENU menu, UINT index, UINT state) {
+        MENUITEMINFOW info{sizeof(info)};
+        info.fMask = MIIM_DATA;
+        if (!GetMenuItemInfoW(menu, index, TRUE, &info) || !info.dwItemData) return false;
+        DRAWITEMSTRUCT dis{};
+        dis.CtlType = ODT_MENU;
+        dis.hDC = dc;
+        dis.rcItem = {0, 0, 320, 64};
+        dis.itemData = info.dwItemData;
+        dis.itemState = state;
+        styled.draw(&dis);
+        return true;
+    };
+    auto drawAll = [&] {
+        SelectClipRgn(dc, nullptr); // The submenu excludes its arrow from the clip region.
+        return draw(popup, 0, 0) && draw(popup, 1, ODS_SELECTED) &&
+               draw(popup, 2, ODS_CHECKED) && draw(popup, 2, ODS_SELECTED | ODS_CHECKED) &&
+               draw(popup, 4, 0) && draw(diag, 0, 0) && draw(popup, 3, 0);
+    };
+    bool ok = previous && drawAll(); // Warm up font and icon rendering.
+    auto before = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    for (int i = 0; ok && i < 100; ++i) ok = drawAll();
+    auto after = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    if (previous) SelectObject(dc, previous);
+    if (bitmap) DeleteObject(bitmap);
+    DeleteDC(dc);
+    return ok && before != 0 && after == before;
+}
+
 // Use the actual named mapping in two processes, with independent writers.
 static void exercise(vstmic::State& state) {
     for (int i = 0; i < 100001; ++i) {
@@ -28,6 +62,8 @@ int wmain(int argc, wchar_t** argv) {
         auto diag = styled.addSubmenu(popup, L"&Diagnostics", L'\uE9D9');
         if (!diag) { DestroyMenu(popup); return 64; }
         styled.addInfo(diag, L"Captured blocks    10");
+        styled.addAction(diag, 6, L"Save && &Copy");
+        styled.addAction(diag, 7, L"&Unavailable", false, false, false);
         styled.addSeparator(popup);
         styled.addAction(popup, quitId, L"&Quit VSTMic", false, false, true, L'\uE7E8');
         int count = GetMenuItemCount(popup);
@@ -48,6 +84,17 @@ int wmain(int argc, wchar_t** argv) {
             for (int i = 0; i < count; ++i)
                 if (!checkMeasure(popup, i)) { DestroyMenu(popup); return 68; }
             if (!checkMeasure(diag, 0)) { DestroyMenu(popup); return 69; }
+            if (!checkMenuDrawing(styled, popup, diag)) { DestroyMenu(popup); return 70; }
+            if (styled.menuChar(popup, L'o') != MAKELRESULT(1, MNC_EXECUTE) ||
+                styled.menuChar(popup, L'M') != MAKELRESULT(2, MNC_EXECUTE) ||
+                styled.menuChar(popup, L'd') != MAKELRESULT(3, MNC_EXECUTE) ||
+                styled.menuChar(diag, L'c') != MAKELRESULT(1, MNC_EXECUTE) ||
+                styled.menuChar(popup, L'c') != MAKELRESULT(0, MNC_IGNORE) ||
+                styled.menuChar(diag, L'&') != MAKELRESULT(0, MNC_IGNORE) ||
+                styled.menuChar(diag, L'u') != MAKELRESULT(0, MNC_IGNORE)) {
+                DestroyMenu(popup);
+                return 71;
+            }
         }
         DestroyMenu(popup);
     }

@@ -17,7 +17,7 @@ struct Rack {
     void syncRows() {
         liveIndex.clear();
         liveEnabled.clear();
-        expanded.assign(stages.size(), false);
+        expanded.resize(stages.size(), false);
         for (size_t i = 0; i < stages.size(); ++i) {
             liveIndex.push_back(i);
             liveEnabled.push_back(stages[i].enabled);
