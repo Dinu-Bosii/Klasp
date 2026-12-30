@@ -18,6 +18,12 @@ Klasp.exe
 - **src/plugin** hosts one stereo VST3 effect per worker. The host uses the first audio effect in each module with its most recent saved state when available. When a saved snapshot is restored, the worker calls `createView()` and releases it once after `setActive(true)` (`Editor::warmView()`) so plugins that defer controller-linked modes apply them on startup without showing a window. Modules must support 64-bit Windows, stereo float processing and 48 kHz. Unsupported modules are bypassed.
 - **tests** contains synthetic tests and the opt-in cable check.
 
+### Clock drift and resampling
+
+[Buffer](../src/audio/include/audio/buffer.hpp) averages queue occupancy over 300 ms of render frames. It learns a starting level within 240 frames below the priming target to account for smaller render packets. A proportional term corrects queue error and an integral term tracks sustained clock drift. The smoothed rate correction is bounded to ±1,000 ppm. An underrun clears the estimate.
+
+At integer sample positions the engine reads directly. Fractional positions use a [16-tap windowed sinc](../src/audio/include/audio/sinc.hpp) with a shared table. Seven past and eight future samples come from the existing ring. The engine uses linear interpolation during fades, when a filter window crosses missing processed data, or when history or lookahead is insufficient. It never waits for more samples to run the filter.
+
 ## Source boundaries
 
 [CMake targets](../src/CMakeLists.txt) export module-specific include directories. For example, include `dsp/dsp.hpp` through `vstmic_dsp`. Avoid global source include paths. The Steinberg loader uses C++17 for compatibility. Application code uses C++20.

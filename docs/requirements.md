@@ -45,9 +45,10 @@ The [eight-hour synthetic soak](reliability.md#2026-12-22--eight-hour-synthetic-
 
 Klasp is a lightweight live microphone VST host. Choose the simplest approach with the lowest measured CPU and memory use that preserves audio quality, latency and reliability. Keep one automatic mode.
 
-- [ ] **Smooth clock drift correction.** Test matched and drifting clocks with different capture and render packet sizes. Filter out scheduling jitter so matched clocks settle at normal speed. Keep buffer occupancy bounded and preserve recovery near empty or full.
-- [ ] **Improve interpolation.** Compare the current linear method with a short windowed-sinc filter using precomputed coefficients. Try 16 taps first and evaluate 32 only if needed. Target less than 0.1 dB of gain error through 16 kHz and less than 0.5 dB at 20 kHz across fractional sample positions.
-- [ ] **Verify the cost.** Benchmark against the current build with an empty chain and representative plugins. Record CPU, memory, worst-case render time and end-to-end latency. Require no allocations during audio processing, no added end-to-end latency and no increase in underruns, drops or fallback during sustained tests.
+- [x] **Smooth clock drift correction.** Average queue occupancy and track clock drift. Test matched and mismatched packet sizes at 0, ±100 and ±500 ppm.
+- [x] **Improve interpolation.** The 16-tap filter meets the targets of less than 0.1 dB gain error through 16 kHz and less than 0.5 dB through 20 kHz. See [measurements](reliability.md#clock-drift-and-render-cost).
+- [x] **Benchmark the render path.** Compare CPU, memory, maximum observed render time and synthetic continuity against v0.5.0 with isolated buffer tests and two mock workers.
+- [ ] **Validate on hardware.** Confirm end-to-end latency and resource use with an empty chain and representative installed plugins. Check sustained playback for any increase in underruns, drops or fallback.
 
 ### Optional follow-ups
 

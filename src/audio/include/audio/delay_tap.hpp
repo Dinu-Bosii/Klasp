@@ -10,6 +10,7 @@ class DelayTap {
     static constexpr unsigned scale = 16;
     unsigned units = 0, quiet = std::numeric_limits<unsigned>::max();
 public:
+    bool settledAt(unsigned frames) const { return units == frames * scale; }
     bool advance(unsigned frames, bool silent) {
         const unsigned target = frames * scale;
         if (units != target) {

@@ -414,3 +414,55 @@ ctest --preset release --output-on-failure
 Antigravity (Claude Opus 5.5 Medium) passed `plugin.recovery` on the first revision. The final regression also checks ordinary startup and a disable during recovery followed by warm resume with the same worker. Codex reran all 13 tests and repeated `plugin.recovery` three more times successfully. Antigravity reviewed the final code and test diff and found no release blockers.
 
 After a crash the indicator can move from Fault to Loading and back to Fault while the replacement refills. A tray test sampling that interval may report a bypass. The committed regression exercises the effect directly. Automated coverage of the full chain's per-slot fault codes through a crash and restart remains open.
+
+## Clock drift and render cost
+
+30 December 2026. Compared with tag `v0.5.0` (`08afbdf`). All results below are synthetic.
+
+### Audio quality
+
+`audio.buffer` swept 256 fractional positions and frequencies from DC to 20 kHz in 50 Hz steps. Worst absolute gain error was 0.05056 dB through 16 kHz and 0.38576 dB above 16 kHz through 20 kHz. The 16-tap Hamming window met both targets. Linear interpolation at the midpoint loses 3.01 dB at 12 kHz.
+
+Each clock simulation ran for 60 virtual seconds with 480-frame capture and 144- or 480-frame render at 0, ±100 and ±500 ppm. The tests check queue bounds, transport counters and 12 kHz output power. Matched clocks preserved the input tone exactly after startup. Additional runs covered dry bypass and a 960-frame priming target. In the smaller queue, a whole capture packet could slip at 20 seconds and leave exactly one render block. The controller now slows by 0.1% at that boundary. The last few samples may use linear interpolation when lookahead runs out.
+
+### Render benchmark
+
+From a Visual Studio x64 developer PowerShell use the same test source with both header trees. Set `$include` to the revision's `src/audio/include` directory. Run from the repository root with a local build directory.
+
+```powershell
+cl /nologo /std:c++20 /O2 /EHsc /MD /DNOMINMAX "/I$include" tests/manual/render_benchmark.cpp /Fobuild/render.obj /Febuild/render.exe
+build/render.exe
+```
+
+120 virtual seconds per case, no plugins. Times in microseconds cover only the render call including scheduling interruptions. Maxima are observations from one paired run, not real-time guarantees.
+
+| Render case | v0.5.0 mean | New mean | v0.5.0 max | New max |
+| --- | ---: | ---: | ---: | ---: |
+| 480 frames, matched | 5.212 | 4.814 | 146.1 | 274.5 |
+| 144 frames, +500 ppm, processed | 1.512 | 4.541 | 30.6 | 318.9 |
+| 144 frames, +500 ppm, bypass | 2.721 | 4.599 | 63.4 | 188.8 |
+
+The processed drift case used about 0.15% of its 3 ms callback period on average, up from 0.05%. The maximum rose to 10.6% of the period. Both versions first emitted audio at frame 960 for 480-frame render and frame 1008 for 144-frame render. Both had zero drops, underruns and unintended fallback. Buffer size grew from 177,696 to 177,736 bytes plus one shared 4,160-byte coefficient table. No dynamic allocation was added to render.
+
+### 60-second synthetic soaks
+
+Compiled the tagged and candidate `dsp_test` sources with MSVC /O2 and ran `dsp_test.exe --soak 60` in isolated directories using the same high-pass filter, two private mock workers with 480 frames of delay each and a lookahead limiter. Each run processed 6,000 packets. The soak uses matched 480-frame callbacks. The separate render benchmark exercises sustained fractional resampling.
+
+| Run | DSP >10 ms | Max DSP ms | Max submit to completion ms | Worker bypasses | Host CPU ms | Peak private bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| v0.5.0 first | 0 | 2.264 | 2.282 | 0 | 391 | 3,448,832 |
+| Candidate during verification | 1 | 16.683 | 16.696 | 0 | 766 | 3,452,928 |
+| v0.5.0 repeat | 1 | 18.899 | 18.916 | 1 | 875 | 3,334,144 |
+| Candidate repeat | 0 | 6.952 | 6.970 | 0 | 859 | 3,371,008 |
+| Fractional boundary fix | 0 | 8.493 | 8.506 | 0 | 766 | 3,506,176 |
+| Final large-packet guard | 0 | 8.249 | 8.265 | 0 | 906 | 3,534,848 |
+
+All runs had zero transport fallback frames, expired frames, queue losses, underruns, drops and nonfinite samples. The baseline repeat exited 2 after one pending worker reply. The earlier candidate exceeded the nominal 16 ms budget once without a bypass. Final DSP p99 was 0.2 ms and p99.9 was 0.8 ms. No final input wakeup or queue wait exceeded 10 ms.
+
+CPU is cumulative host process time at the last 500 ms poll. Peak private memory is the largest sample. Both exclude worker processes. The final host used about 1.51% of one logical CPU versus 0.65–1.46% for the baseline. Scheduling varied between runs. This sample cannot establish a precise CPU regression or a hardware latency guarantee.
+
+### Review and gaps
+
+Codex built Release and passed all 13 tests. Antigravity (Gemini Neon Medium) ran the initial buffer test and reviewed the corrections. Its review prompted integral drift tracking, shared coefficients and guards for fractional playback near an empty queue. The maximum-size regression exited 16 before the final guard. At +1,000 ppm a 2,048-frame callback can advance 2,051 source frames. The guard limits advancement near empty and uses the last available sample directly if necessary. Antigravity found no release blocker on recheck.
+
+Live endpoints, installed VST3s, end-to-end hardware latency and overnight stability remain unverified in this pass.
